@@ -1,5 +1,5 @@
 import { Link } from "react-router"
-import type { Directories } from "../lib/data"
+import { currentStep, type Directories } from "../lib/data"
 import { STATUS_STYLES, formatDate, isOverdue, nameById } from "../lib/format"
 import { SYSTEM_LABELS, type Task } from "../types"
 import { BlockedNote, MarkingTag, StatusBadge } from "./taskBits"
@@ -24,6 +24,8 @@ export function TaskCard({ task, directories, showSystem = false, waitingOn = nu
     .join(" · ")
   const assignee = nameById(directories.users, task.assignee)
   const overdue = isOverdue(task)
+  const stepCount = task.steps?.length ?? 0
+  const step = currentStep(task)
 
   return (
     <Link
@@ -53,6 +55,17 @@ export function TaskCard({ task, directories, showSystem = false, waitingOn = nu
                   {" · "}до {formatDate(task.due_date)}
                   {overdue && ", просрочено"}
                 </span>
+              )}
+            </p>
+          )}
+          {stepCount > 0 && (
+            <p className="text-base leading-snug break-words text-gray-800">
+              {step ? (
+                <>
+                  Этап {step.index + 1} из {stepCount}: <span className="font-semibold text-gray-950">{step.step.text}</span>
+                </>
+              ) : (
+                <span className="font-semibold text-green-800">Все этапы выполнены ({stepCount})</span>
               )}
             </p>
           )}

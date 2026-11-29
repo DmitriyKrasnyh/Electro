@@ -12,6 +12,7 @@ import { PhotoGallery } from "../components/PhotoGallery"
 import { PlanPointPanel } from "../components/PlanPointPanel"
 import { SaveErrorBanner } from "../components/SaveErrorBanner"
 import { StatusPicker } from "../components/StatusPicker"
+import { StepsPanel } from "../components/StepsPanel"
 import { useLoad } from "../hooks/useLoad"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
 import { getDirectories, getHistory, getPhotos, getTask, getTasks, updateTask, type TaskChanges } from "../lib/data"
@@ -107,6 +108,7 @@ export default function TaskDetailPage() {
             <BlockPanel task={task} disabled={saving} onSave={save} />
             <MarkingPanel marking={task.marking} disabled={saving} onSave={save} />
             <PlanPointPanel task={task} floor={data.directories.floors.find((floor) => floor.id === task.floor)} />
+            <StepsPanel task={task} users={data.directories.users} disabled={saving} onSave={save} />
             <ChainPanel task={task} tasks={data.tasks} disabled={saving} onSave={save} />
 
             {/* Чек-лист нужен в первую очередь для щитов. У других систем показываем его, если он уже заполнен. */}

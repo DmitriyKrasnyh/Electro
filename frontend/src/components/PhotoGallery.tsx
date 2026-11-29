@@ -106,6 +106,7 @@ export function PhotoGallery({ taskId, photos, users }: PhotoGalleryProps) {
           onClose={closeViewer}
           // replace: «Назад» закрывает просмотр сразу, а не перебирает все пролистанные фото.
           onSelect={(photoId) => setParams({ photo: photoId }, { replace: true })}
+          titleOf={(photo) => PHOTO_TYPE_LABELS[photo.type]}
         />
       )}
     </section>

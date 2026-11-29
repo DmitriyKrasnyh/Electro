@@ -1,5 +1,5 @@
 import { currentUserId } from "./auth"
-import { db, PLAN_ON_DEVICE, type LocalPhoto, type LocalPlan, type OutboxItem } from "./db"
+import { db, PLAN_ON_DEVICE, type LocalPhoto, type LocalPlan, type LocalSitePhoto, type OutboxItem } from "./db"
 import { NotFoundError, formatDate, hasPlanPoint, nameById } from "./format"
 import { requestSync } from "./sync"
 import {
@@ -18,9 +18,11 @@ import {
   type PhotoType,
   type ProjectObject,
   type Room,
+  type SitePhoto,
   type Task,
   type TaskHistory,
   type TaskPriority,
+  type TaskStep,
   type TaskStatus,
   type TaskSystem,
   type User,
@@ -52,6 +54,7 @@ type EditableField =
   | "assignee"
   | "marking"
   | "checklist"
+  | "steps"
   | "plan_x"
   | "plan_y"
   | "depends_on"
@@ -65,11 +68,15 @@ export type TaskFields = Pick<
 >
 
 // Фото с готовыми адресами: экранам не нужно знать, где оно лежит и как устроен доступ.
-export interface PhotoWithUrls extends Photo {
+export interface PhotoUrls {
   thumbUrl: string
   fullUrl: string
   pending: boolean // ещё не отправлено на сервер
 }
+
+export interface PhotoWithUrls extends Photo, PhotoUrls {}
+
+export interface SitePhotoWithUrls extends SitePhoto, PhotoUrls {}
 
 // --- Чтение ---
 
@@ -110,7 +117,20 @@ export async function getHistory(taskId: string): Promise<TaskHistory[]> {
 
 // Фото задачи, новые сверху.
 export async function getPhotos(taskId: string): Promise<PhotoWithUrls[]> {
-  const photos = await db.photos.where("task").equals(taskId).toArray()
+  return photosWithUrls(await db.photos.where("task").equals(taskId).toArray())
+}
+
+// Фото скрытых работ, новые сверху, и справочники для подписей.
+export async function getSitePhotos() {
+  const [photos, directories, object] = await Promise.all([
+    db.site_photos.toArray().then(photosWithUrls),
+    getDirectories(),
+    getProjectObject(),
+  ])
+  return { photos, directories, object }
+}
+
+async function photosWithUrls<T extends LocalPhoto | LocalSitePhoto>(photos: T[]): Promise<(T & PhotoUrls)[]> {
   const signed = await db.photoUrls.bulkGet(photos.map((photo) => photo.file))
   const urls = new Map(signed.filter((row) => row !== undefined).map((row) => [row.path, row.url]))
   return photos
@@ -256,6 +276,36 @@ export async function createPhoto(
     await addToOutbox({
       label: `Фото (${PHOTO_TYPE_LABELS[type]}): ${task?.title ?? ""}`,
       requests: [{ method: "create", collection: "photos", id: photo.id, body, filePath }],
+    })
+  })
+  void requestSync()
+}
+
+export type SitePhotoFields = Pick<SitePhoto, "floor" | "room" | "system" | "comment">
+
+// Фото скрытых работ: как фото задачи, только привязано к месту, а не к задаче.
+export async function createSitePhoto(
+  objectId: string,
+  file: File,
+  fields: SitePhotoFields,
+  takenAt: Date,
+): Promise<void> {
+  const now = dateTimeForDb(new Date())
+  const body = { ...fields, object: objectId, author: currentUserId(), taken_at: dateTimeForDb(takenAt) }
+  const id = newId()
+  const photo: LocalSitePhoto = { ...body, id, file: "", localFile: file, created: now, updated: now }
+  const filePath = `${id}.${PLAN_FILE_TYPES[file.type] ?? "jpg"}`
+  const [floor, room] = await Promise.all([
+    fields.floor ? db.floors.get(fields.floor) : undefined,
+    fields.room ? db.rooms.get(fields.room) : undefined,
+  ])
+  const place = [floor?.name, room?.name].filter(Boolean).join(", ") || "место не указано"
+
+  await db.transaction("rw", db.site_photos, db.outbox, async () => {
+    await db.site_photos.add(photo)
+    await addToOutbox({
+      label: `Фото скрытых работ: ${place}`,
+      requests: [{ method: "create", collection: "site_photos", id, body, filePath }],
     })
   })
   void requestSync()
@@ -547,7 +597,7 @@ const localPhotoUrls = new Map<string, string>()
 // Ссылки на фото с сервера подписаны и действуют сутки (см. lib/sync.ts). Если ссылки
 // ещё нет, берём адрес без подписи: просмотренное раньше фото service worker найдёт
 // в кэше и по нему.
-function withUrls(photo: LocalPhoto, signedUrl: string | undefined): PhotoWithUrls {
+function withUrls<T extends LocalPhoto | LocalSitePhoto>(photo: T, signedUrl: string | undefined): T & PhotoUrls {
   const localUrl = localPhotoUrls.get(photo.id)
   if (photo.localFile) {
     const url = localUrl ?? URL.createObjectURL(photo.localFile)
@@ -585,6 +635,11 @@ function historyValues(
     const newList = (newValue ?? []) as ChecklistItem[]
     return [checklistDifference(oldList, newList), checklistDifference(newList, oldList)]
   }
+  if (field === "steps") {
+    const oldList = (oldValue ?? []) as TaskStep[]
+    const newList = (newValue ?? []) as TaskStep[]
+    return [stepsDifference(oldList, newList), stepsDifference(newList, oldList)]
+  }
   return [historyText(field, oldValue, directories), historyText(field, newValue, directories)]
 }
 
@@ -617,4 +672,32 @@ function checklistDifference(list: ChecklistItem[], other: ChecklistItem[]): str
     .filter((item) => !other.some((o) => o.text === item.text && o.done === item.done))
     .map((item) => `${item.done ? "☑" : "☐"} ${item.text}`)
     .join("; ")
+}
+
+// Этапы, которых нет в другой версии, с номером по порядку.
+function stepsDifference(list: TaskStep[], other: TaskStep[]): string {
+  return list
+    .map((step, index) => ({ step, index }))
+    .filter(({ step }) => !other.some((o) => o.text === step.text && o.done === step.done))
+    .map(({ step, index }) => `${step.done ? "☑" : "☐"} ${index + 1}. ${step.text}`)
+    .join("; ")
+}
+
+// --- Этапы работы ---
+
+// Текущий этап: первый невыполненный. null, если этапов нет или все выполнены.
+export function currentStep(task: Pick<Task, "steps">): { index: number; step: TaskStep } | null {
+  const steps = task.steps ?? []
+  const index = steps.findIndex((step) => !step.done)
+  return index === -1 ? null : { index, step: steps[index] }
+}
+
+// Отметка этапа: выполнить можно только текущий, снять только последний выполненный.
+// Так этапы всегда идут по порядку.
+export function markStep(steps: TaskStep[], index: number, done: boolean): TaskStep[] {
+  return steps.map((step, i) => {
+    if (i !== index) return step
+    if (!done) return { text: step.text, done: false }
+    return { text: step.text, done: true, done_at: dateTimeForDb(new Date()), done_by: currentUserId() }
+  })
 }

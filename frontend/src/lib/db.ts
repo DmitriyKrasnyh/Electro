@@ -7,6 +7,7 @@ import type {
   ProjectDocument,
   ProjectObject,
   Room,
+  SitePhoto,
   Task,
   TaskHistory,
   User,
@@ -17,6 +18,11 @@ import type {
 
 // Фото, которое ещё не отправлено: файл лежит прямо в локальной базе.
 export interface LocalPhoto extends Photo {
+  localFile?: File
+}
+
+// Фото скрытых работ, которое ещё не отправлено.
+export interface LocalSitePhoto extends SitePhoto {
   localFile?: File
 }
 
@@ -86,6 +92,7 @@ class AppDatabase extends Dexie {
   ground_measurements!: Table<GroundMeasurement, string>
   documents!: Table<ProjectDocument, string>
   documentFiles!: Table<DocumentFile, string>
+  site_photos!: Table<LocalSitePhoto, string>
   outbox!: Table<OutboxItem, number>
   meta!: Table<{ key: string; value: string }, string>
 
@@ -118,6 +125,10 @@ class AppDatabase extends Dexie {
       documents: "id",
       documentFiles: "id",
     })
+    // Фото скрытых работ.
+    this.version(4).stores({
+      site_photos: "id",
+    })
   }
 }
 
@@ -138,6 +149,7 @@ export const SYNCED_COLLECTIONS = [
   "cable_lines",
   "ground_measurements",
   "documents",
+  "site_photos",
 ]
 
 // Стирает с устройства все данные. Вызывается при выходе из приложения.

@@ -1,20 +1,31 @@
 import { useEffect } from "react"
-import type { PhotoWithUrls } from "../lib/data"
+import type { PhotoUrls } from "../lib/data"
 import { formatDateTime, nameById } from "../lib/format"
-import { PHOTO_TYPE_LABELS, type User } from "../types"
+import type { User } from "../types"
 import { ArrowLeftIcon, ArrowRightIcon, CloseIcon } from "./icons"
 
-interface PhotoViewerProps {
-  photos: PhotoWithUrls[]
+// Всё, что просмотру нужно от фото: годится и фото задачи, и фото скрытых работ.
+interface ViewablePhoto extends PhotoUrls {
+  id: string
+  comment: string
+  taken_at: string
+  author: string
+}
+
+interface PhotoViewerProps<T extends ViewablePhoto> {
+  photos: T[]
   index: number
   users: User[]
   onClose: () => void
   onSelect: (photoId: string) => void
+  // Заголовок над фото: тип снимка или место.
+  titleOf: (photo: T) => string
 }
 
 // Полноэкранный просмотр. Листает по кругу: после последнего фото снова первое.
-export function PhotoViewer({ photos, index, users, onClose, onSelect }: PhotoViewerProps) {
+export function PhotoViewer<T extends ViewablePhoto>({ photos, index, users, onClose, onSelect, titleOf }: PhotoViewerProps<T>) {
   const photo = photos[index]
+  const title = titleOf(photo)
 
   function show(step: number) {
     onSelect(photos[(index + step + photos.length) % photos.length].id)
@@ -48,7 +59,7 @@ export function PhotoViewer({ photos, index, users, onClose, onSelect }: PhotoVi
     >
       <div className="flex min-h-18 items-center justify-between gap-2 px-2 py-2">
         <p className="min-w-0 px-1 leading-tight">
-          <span className="block font-bold">{PHOTO_TYPE_LABELS[photo.type]}</span>
+          <span className="block font-bold break-words">{title}</span>
           <span className="block text-base text-gray-300 tabular-nums">
             {index + 1} из {photos.length}
           </span>
@@ -64,7 +75,7 @@ export function PhotoViewer({ photos, index, users, onClose, onSelect }: PhotoVi
           key={photo.id}
           src={photo.fullUrl}
           crossOrigin="anonymous"
-          alt={`${PHOTO_TYPE_LABELS[photo.type]}. ${photo.comment}`}
+          alt={`${title}. ${photo.comment}`}
           className="h-full w-full object-contain"
         />
       </div>

@@ -7,6 +7,7 @@ import DirectoriesPage from "./pages/DirectoriesPage"
 import DocumentPage from "./pages/DocumentPage"
 import DocumentsPage from "./pages/DocumentsPage"
 import GroundingPage from "./pages/GroundingPage"
+import HiddenWorksPage from "./pages/HiddenWorksPage"
 import HomePage from "./pages/HomePage"
 import LoginPage from "./pages/LoginPage"
 import PasswordPage from "./pages/PasswordPage"
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/grounding" element={<GroundingPage />} />
+          <Route path="/hidden-works" element={<HiddenWorksPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

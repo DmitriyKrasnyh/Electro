@@ -44,6 +44,14 @@ export interface ChecklistItem {
   done: boolean
 }
 
+// Этап работы внутри задачи. Этапы выполняются строго по порядку.
+export interface TaskStep {
+  text: string
+  done: boolean
+  done_at?: string // когда отметили выполненным
+  done_by?: string // кто отметил
+}
+
 // Пустые необязательные поля на устройстве хранятся так (см. lib/supabase.ts):
 // текст, связь и дата это "", число это 0, JSON это null.
 export interface Task extends BaseRecord {
@@ -63,6 +71,8 @@ export interface Task extends BaseRecord {
   plan_x: number
   plan_y: number
   checklist: ChecklistItem[] | null
+  // Этапы работы по порядку. null: этапов нет (у старых записей на устройстве поля может не быть).
+  steps?: TaskStep[] | null
   created_by: string
   updated_by: string
   client_updated_at: string
@@ -74,6 +84,19 @@ export interface Photo extends BaseRecord {
   task: string
   file: string
   type: PhotoType
+  comment: string
+  author: string
+  taken_at: string
+}
+
+// Фото скрытых работ: провода и короба до закрытия. Не привязано к задаче,
+// только к месту. Пустые этаж, помещение и система значат «не указано».
+export interface SitePhoto extends BaseRecord {
+  object: string
+  floor: string
+  room: string
+  system: TaskSystem | ""
+  file: string
   comment: string
   author: string
   taken_at: string
@@ -166,6 +189,7 @@ export const HISTORY_FIELD_LABELS: Record<string, string> = {
   assignee: "Исполнитель",
   marking: "Маркировка",
   checklist: "Чек-лист",
+  steps: "Этапы работы",
   plan_point: "Точка на плане",
   depends_on: "Сначала нужно сделать",
 }

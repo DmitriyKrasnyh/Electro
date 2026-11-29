@@ -172,8 +172,8 @@ async function pushItem(item: OutboxItem): Promise<void> {
     const body = { ...request.body }
     // Файл сначала кладём в хранилище, затем запись ссылается на него.
     // Файлы лежат в своих таблицах на устройстве, чтобы не хранить их дважды.
-    if (request.collection === "photos" && request.filePath) {
-      const photo = await db.photos.get(request.id)
+    if ((request.collection === "photos" || request.collection === "site_photos") && request.filePath) {
+      const photo = await (request.collection === "photos" ? db.photos : db.site_photos).get(request.id)
       if (photo?.localFile) await uploadFile("photos", request.filePath, photo.localFile)
       body.file = request.filePath
     }
@@ -341,7 +341,11 @@ async function pullCollection(name: string, reconcile: boolean): Promise<void> {
 // Файлы фото закрыты, открыть их можно только по подписанной ссылке. Получаем ссылки
 // заранее, пока есть связь: тогда фото открываются сразу, а просмотренные и без связи.
 async function renewPhotoUrls(): Promise<void> {
-  const photos = await db.photos.filter((photo) => !photo.localFile && Boolean(photo.file)).toArray()
+  // Фото задач и фото скрытых работ лежат в одном хранилище.
+  const photos = [
+    ...(await db.photos.filter((photo) => !photo.localFile && Boolean(photo.file)).toArray()),
+    ...(await db.site_photos.filter((photo) => !photo.localFile && Boolean(photo.file)).toArray()),
+  ]
   const known = new Map((await db.photoUrls.toArray()).map((row) => [row.path, row.expiresAt]))
   const renewAt = Date.now() + PHOTO_URL_RENEW_BEFORE
   const paths = [...new Set(photos.map((photo) => photo.file))].filter((path) => (known.get(path) ?? 0) < renewAt)

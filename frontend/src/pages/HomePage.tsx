@@ -71,6 +71,9 @@ export default function HomePage() {
               <Link to="/grounding" className="btn w-full px-2">
                 Замеры заземления
               </Link>
+              <Link to="/hidden-works" className="btn col-span-2 w-full px-2">
+                Фото скрытых работ
+              </Link>
             </div>
 
             <TaskSection
