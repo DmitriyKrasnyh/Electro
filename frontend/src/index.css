@@ -75,3 +75,24 @@
     );
   }
 }
+
+/* Печать щита (экран «Печать»): только содержимое, рисунки по ширине листа. */
+@media print {
+  body {
+    background: white;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-page {
+    max-width: none;
+    padding: 0;
+  }
+  .print-break {
+    break-before: page;
+  }
+  .print-fit svg {
+    max-width: 100%;
+    height: auto;
+  }
+}

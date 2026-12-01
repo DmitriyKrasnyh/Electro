@@ -10,9 +10,13 @@ import GroundingPage from "./pages/GroundingPage"
 import HiddenWorksPage from "./pages/HiddenWorksPage"
 import HomePage from "./pages/HomePage"
 import LoginPage from "./pages/LoginPage"
+import PanelPage from "./pages/PanelPage"
+import PanelPrintPage from "./pages/PanelPrintPage"
+import PanelsPage from "./pages/PanelsPage"
 import PasswordPage from "./pages/PasswordPage"
 import PlanPage from "./pages/PlanPage"
 import PlansPage from "./pages/PlansPage"
+import RoomPage from "./pages/RoomPage"
 import SyncPage from "./pages/SyncPage"
 import TaskCreatePage from "./pages/TaskCreatePage"
 import TaskDetailPage from "./pages/TaskDetailPage"
@@ -64,6 +68,10 @@ export default function App() {
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/grounding" element={<GroundingPage />} />
           <Route path="/hidden-works" element={<HiddenWorksPage />} />
+          <Route path="/rooms/:id" element={<RoomPage />} />
+          <Route path="/panels" element={<PanelsPage />} />
+          <Route path="/panels/:id" element={<PanelPage />} />
+          <Route path="/panels/:id/print" element={<PanelPrintPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

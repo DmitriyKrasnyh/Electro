@@ -12,10 +12,15 @@ interface PhotoGalleryProps {
   taskId: string
   photos: PhotoWithUrls[]
   users: User[]
+  // Выбранный файл может держать экран: кнопка «Фото» вверху карточки снимает сразу.
+  pickedFile?: File | null
+  onPickedFileChange?: (file: File | null) => void
 }
 
-export function PhotoGallery({ taskId, photos, users }: PhotoGalleryProps) {
-  const [pickedFile, setPickedFile] = useState<File | null>(null)
+export function PhotoGallery({ taskId, photos, users, pickedFile: outerFile, onPickedFileChange }: PhotoGalleryProps) {
+  const [innerFile, setInnerFile] = useState<File | null>(null)
+  const pickedFile = onPickedFileChange ? (outerFile ?? null) : innerFile
+  const setPickedFile = onPickedFileChange ?? setInnerFile
 
   // Открытое фото хранится в адресе страницы: системная кнопка «Назад» на Android
   // закроет просмотр, а не уведёт из карточки задачи.
@@ -38,7 +43,7 @@ export function PhotoGallery({ taskId, photos, users }: PhotoGalleryProps) {
   }
 
   return (
-    <section className="panel">
+    <section id="photos" className="panel scroll-mt-24">
       <h2 className="panel-title">Фото{photos.length > 0 && `: ${photos.length}`}</h2>
 
       {pickedFile ? (

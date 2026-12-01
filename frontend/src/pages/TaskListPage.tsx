@@ -4,6 +4,8 @@ import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { TaskCard } from "../components/TaskCard"
 import { useLoad } from "../hooks/useLoad"
+import { useRememberedFilters } from "../hooks/useRememberedFilters"
+import { useCurrentUser } from "../lib/auth"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
 import { getDirectories, getTasks, waitingOn } from "../lib/data"
 import { sortTasks } from "../lib/format"
@@ -16,6 +18,8 @@ export default function TaskListPage() {
   const { system } = useParams()
   // Фильтры лежат в адресе страницы: они сохранятся при возврате из карточки задачи.
   const [params, setParams] = useSearchParams()
+  const user = useCurrentUser()
+  useRememberedFilters(`tasks:${system}`, ["floor", "status", "assignee", "blocked"])
 
   const { data, error, reload } = useLoad(async () => {
     const [tasks, directories, allTasks] = await Promise.all([
@@ -35,6 +39,7 @@ export default function TaskListPage() {
   const status = params.get("status") ?? ""
   const assignee = params.get("assignee") ?? ""
   const blockedOnly = params.get("blocked") === "1"
+  const mineOnly = Boolean(user && assignee === user.id)
   const hasFilters = Boolean(floor || status || assignee || blockedOnly)
 
   function setFilter(name: string, value: string) {
@@ -141,7 +146,19 @@ export default function TaskListPage() {
             </section>
 
             <div className="flex min-h-14 items-center justify-between gap-3">
-              <p className="font-semibold tabular-nums">Задач: {tasks.length}</p>
+              <div className="flex items-center gap-3">
+                <p className="font-semibold tabular-nums">Задач: {tasks.length}</p>
+                {user && (
+                  <button
+                    type="button"
+                    aria-pressed={mineOnly}
+                    className={`btn px-3 ${mineOnly ? "btn-primary" : ""}`}
+                    onClick={() => setFilter("assignee", mineOnly ? "" : user.id)}
+                  >
+                    Мои
+                  </button>
+                )}
+              </div>
               {hasFilters && (
                 <button type="button" className="btn" onClick={() => setParams({}, { replace: true })}>
                   Сбросить фильтры

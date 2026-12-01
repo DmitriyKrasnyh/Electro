@@ -98,6 +98,7 @@ const TIME_FIELDS = new Set([
   "marked_at",
   "terminated_at",
   "tested_at",
+  "assembled_at",
 ])
 
 export function fromServer(row: Record<string, unknown>): Record<string, unknown> {
@@ -127,4 +128,6 @@ export const SERVER_TABLES: Record<string, string> = {
   ground_measurements: "ground_measurements",
   documents: "documents",
   site_photos: "site_photos",
+  panels: "panels",
+  panel_devices: "panel_devices",
 }

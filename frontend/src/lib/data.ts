@@ -173,6 +173,7 @@ export async function createTask(
   fields: TaskFields,
   planPoint?: { x: number; y: number },
   dependsOn = "",
+  steps: TaskStep[] = [],
 ): Promise<Task> {
   const now = dateTimeForDb(new Date())
   const userId = currentUserId()
@@ -184,11 +185,13 @@ export async function createTask(
     plan_x: planPoint?.x ?? 0,
     plan_y: planPoint?.y ?? 0,
     depends_on: dependsOn,
+    // Этапы из типовой задачи. Пусто: этапов нет.
+    ...(steps.length > 0 ? { steps } : {}),
     created_by: userId,
     updated_by: userId,
     client_updated_at: now,
   }
-  const task: Task = { ...serverFields, id: newId(), checklist: null, created: now, updated: now }
+  const task: Task = { steps: null, ...serverFields, id: newId(), checklist: null, created: now, updated: now }
   // Отдельная строка хранит настоящее время создания: задача, созданная без связи,
   // попадёт на сервер позже, и поле created покажет уже время получения.
   const createdRow = newHistoryRow(task.id, "created", "", "", now)
@@ -550,7 +553,7 @@ export async function deleteMeasurement(measurement: GroundMeasurement): Promise
 // --- Вспомогательные функции ---
 
 // Время в том же виде, что и время с сервера после lib/supabase.ts: 2026-11-08T10:00:00.000Z.
-function dateTimeForDb(date: Date): string {
+export function dateTimeForDb(date: Date): string {
   return date.toISOString()
 }
 
@@ -562,7 +565,7 @@ export function newId(): string {
   return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("")
 }
 
-function addToOutbox(item: Pick<OutboxItem, "label" | "requests" | "taskEditTime">) {
+export function addToOutbox(item: Pick<OutboxItem, "label" | "requests" | "taskEditTime">) {
   return db.outbox.add({ ...item, failed: false, createdAt: dateTimeForDb(new Date()) })
 }
 
@@ -700,4 +703,31 @@ export function markStep(steps: TaskStep[], index: number, done: boolean): TaskS
     if (!done) return { text: step.text, done: false }
     return { text: step.text, done: true, done_at: dateTimeForDb(new Date()), done_by: currentUserId() }
   })
+}
+
+// --- Помещение: всё, что в нём есть ---
+
+export async function getRoomData(roomId: string) {
+  const room = await db.rooms.get(roomId)
+  if (!room) throw new NotFoundError()
+  const [directories, tasks, allTasks, cableLines, sitePhotos, measurements, panels] = await Promise.all([
+    getDirectories(),
+    db.tasks.filter((task) => task.room === roomId).toArray(),
+    db.tasks.toArray(),
+    db.cable_lines.filter((line) => line.room === roomId).toArray(),
+    db.site_photos.filter((photo) => photo.room === roomId).toArray().then(photosWithUrls),
+    db.ground_measurements.filter((item) => item.room === roomId).toArray(),
+    db.panels.filter((panel) => panel.room === roomId).toArray(),
+  ])
+  return {
+    room,
+    floor: directories.floors.find((item) => item.id === room.floor),
+    directories,
+    tasks,
+    tasksById: new Map(allTasks.map((task) => [task.id, task])),
+    cableLines: cableLines.sort((a, b) => a.sort - b.sort),
+    sitePhotos,
+    measurements: measurements.sort((a, b) => b.measured_at.localeCompare(a.measured_at)),
+    panels,
+  }
 }

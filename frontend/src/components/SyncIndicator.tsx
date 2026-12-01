@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useLoad } from "../hooks/useLoad"
-import { getOutboxCounts } from "../lib/data"
+import { getLastSyncTime, getOutboxCounts } from "../lib/data"
 import { changesWord, waitingText } from "../lib/format"
 import { useSyncState } from "../lib/sync"
 
 // Полоса под шапкой: сколько изменений ждут отправки и есть ли связь.
 export function SyncIndicator() {
-  const { data } = useLoad(getOutboxCounts, [])
+  const { data } = useLoad(async () => ({ ...(await getOutboxCounts()), lastSync: await getLastSyncTime() }), [])
   const { online } = useSyncState()
   const pending = data?.pending ?? 0
   const failed = data?.failed ?? 0
@@ -33,12 +33,31 @@ export function SyncIndicator() {
     )
   }
 
-  if (pending > 0 && (!online || slowSending)) {
-    return <Band neutral>{online ? `Отправляем: ${waitingText(pending)}` : `Нет связи · ${waitingText(pending)}`}</Band>
+  // Без связи главное — успокоить: ничего не потеряно, всё уйдёт само.
+  const updated = data?.lastSync ? ` · обновлено ${syncTimeText(data.lastSync)}` : ""
+
+  if (pending > 0 && !online) {
+    return (
+      <Band neutral>
+        <span>
+          Нет связи. {pending} {changesWord(pending)}{" "}
+          {changesWord(pending) === "изменение" ? "сохранено на телефоне и уйдёт само" : "сохранены на телефоне и уйдут сами"}
+          <span className="block text-sm font-normal text-gray-200">Работайте дальше как обычно{updated}</span>
+        </span>
+      </Band>
+    )
+  }
+
+  if (pending > 0 && slowSending) {
+    return <Band neutral>Отправляем: {waitingText(pending)}</Band>
   }
 
   if (!online) {
-    return <p className="bg-gray-700 px-3 py-1 text-center text-sm text-white">Нет связи. Правки сохраняются на устройстве.</p>
+    return (
+      <p className="bg-gray-700 px-3 py-1 text-center text-sm text-white">
+        Нет связи. Всё сохраняется на телефоне и отправится само{updated}
+      </p>
+    )
   }
 
   return null
@@ -55,4 +74,12 @@ function Band({ neutral = false, children }: { neutral?: boolean; children: Reac
       {children}
     </Link>
   )
+}
+
+// «в 14:32» сегодня, иначе «28.11 в 14:32».
+function syncTimeText(value: string): string {
+  const date = new Date(value)
+  const time = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
+  if (date.toDateString() === new Date().toDateString()) return `в ${time}`
+  return `${date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })} в ${time}`
 }

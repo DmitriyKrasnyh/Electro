@@ -1,12 +1,14 @@
 import { Link } from "react-router"
-import { AddTaskButton } from "../components/AddTaskButton"
+import { GlobalSearch } from "../components/GlobalSearch"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
+import { QuickAddButton } from "../components/QuickAddButton"
 import { SystemCard } from "../components/SystemCard"
 import { TaskCard } from "../components/TaskCard"
 import { useLoad } from "../hooks/useLoad"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
 import { logout, useCurrentUser } from "../lib/auth"
+import { db } from "../lib/db"
 import { getDirectories, getTasks, waitingOn, type Directories } from "../lib/data"
 import { sortTasks } from "../lib/format"
 import { useInstallPrompt } from "../lib/install"
@@ -16,8 +18,13 @@ export default function HomePage() {
   const user = useCurrentUser()
   const install = useInstallPrompt()
   const { data, error, reload } = useLoad(async () => {
-    const [tasks, directories] = await Promise.all([getTasks(), getDirectories()])
-    return { tasks, directories, tasksById: new Map(tasks.map((task) => [task.id, task])) }
+    const [tasks, directories, cableLines, panels] = await Promise.all([
+      getTasks(),
+      getDirectories(),
+      db.cable_lines.toArray(),
+      db.panels.toArray(),
+    ])
+    return { tasks, directories, cableLines, panels, tasksById: new Map(tasks.map((task) => [task.id, task])) }
   }, [])
 
   useRestoreScroll(Boolean(data))
@@ -48,6 +55,8 @@ export default function HomePage() {
           <LoadStatus error={error} onRetry={reload} />
         ) : (
           <>
+            <GlobalSearch tasks={data.tasks} cableLines={data.cableLines} panels={data.panels} directories={data.directories} />
+
             <section className="grid gap-3 sm:grid-cols-2">
               {TASK_SYSTEMS.map((system) => (
                 <SystemCard
@@ -71,8 +80,11 @@ export default function HomePage() {
               <Link to="/grounding" className="btn w-full px-2">
                 Замеры заземления
               </Link>
-              <Link to="/hidden-works" className="btn col-span-2 w-full px-2">
+              <Link to="/hidden-works" className="btn w-full px-2">
                 Фото скрытых работ
+              </Link>
+              <Link to="/panels" className="btn w-full px-2">
+                Щиты
               </Link>
             </div>
 
@@ -111,7 +123,7 @@ export default function HomePage() {
           </>
         )}
       </main>
-      <AddTaskButton to="/tasks/new" />
+      <QuickAddButton />
     </>
   )
 }

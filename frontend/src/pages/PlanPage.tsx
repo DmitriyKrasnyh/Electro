@@ -100,6 +100,20 @@ export default function PlanPage() {
     setDraft({ x, y })
   }
 
+  // Нажали на номер помещения: подсвечиваем его и показываем ссылку на экран помещения.
+  function showRoom(roomId: string) {
+    setSelectedId(null)
+    setDraft(null)
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.set("showRoom", roomId)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
   function setSystem(value: string) {
     setParams(
       (current) => {
@@ -194,6 +208,7 @@ export default function PlanPage() {
             focus={focus}
             // При расстановке точка может оказаться рядом с чужой, поэтому чужие не нажимаются.
             onTapMarker={placing ? undefined : handleTapMarker}
+            onTapLabel={placing ? undefined : showRoom}
             onTapPlan={handleTapPlan}
           />
         ) : (
@@ -289,11 +304,16 @@ export default function PlanPage() {
             ) : (
               <>
                 {shownRoom && (
-                  <p className="leading-snug font-semibold break-words">
-                    {hasPlanPoint(shownRoom)
-                      ? `Помещение ${shownRoom.name}`
-                      : `Помещение ${shownRoom.name} ещё не указано на плане`}
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 leading-snug font-semibold break-words">
+                      {hasPlanPoint(shownRoom)
+                        ? `Помещение ${shownRoom.name}`
+                        : `Помещение ${shownRoom.name} ещё не указано на плане`}
+                    </p>
+                    <Link to={`/rooms/${shownRoom.id}`} className="btn btn-primary shrink-0 px-3">
+                      Открыть
+                    </Link>
+                  </div>
                 )}
                 {labels.some((label) => label.progress) && (
                   // Расшифровка цветов номеров помещений. На низком экране прячем: там место нужно плану.

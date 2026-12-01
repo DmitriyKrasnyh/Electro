@@ -163,6 +163,63 @@ export interface ProjectDocument extends BaseRecord {
   created_by: string
 }
 
+// --- Щиты ---
+
+export interface Panel extends BaseRecord {
+  object: string
+  name: string
+  floor: string
+  room: string
+  phases: number // 1 или 3
+  rail_rows: number
+  rail_modules: number
+  demand_factor: number
+  comment: string
+  created_by: string
+}
+
+export type DeviceKind =
+  | "breaker"
+  | "rcbo"
+  | "rcd"
+  | "switch"
+  | "contactor"
+  | "relay"
+  | "spd"
+  | "meter"
+  | "psu"
+  | "terminal"
+  | "blank"
+  | "custom"
+
+export type LoadKind = "lighting" | "sockets" | "power" | "other"
+export type Phase = "L1" | "L2" | "L3"
+
+// Аппарат в щите. Пустые числа хранятся как 0, пустой текст как "" (см. lib/supabase.ts).
+export interface PanelDevice extends BaseRecord {
+  panel: string
+  parent: string // аппарат, от которого питается; пусто — от ввода
+  kind: DeviceKind
+  label: string
+  name: string
+  model: string
+  poles: number
+  width: number
+  rating: number
+  curve: string
+  leak_ma: number
+  power_kw: number
+  load_phases: number
+  load_kind: LoadKind | ""
+  phase: Phase | ""
+  length_m: number
+  cable_line: string
+  rail_row: number
+  sort: number
+  assembled_at: string
+  assembled_by: string
+}
+
 // Списки значений в порядке показа на экране.
 export const TASK_SYSTEMS: TaskSystem[] = ["skud", "video", "emergency_light", "scs", "electric", "panels", "grounding"]
 export const TASK_STATUSES: TaskStatus[] = ["not_started", "in_progress", "mounted", "checked", "done"]

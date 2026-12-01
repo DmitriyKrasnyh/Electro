@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react"
 import { Link } from "react-router"
 import type { Directories, TaskFields } from "../lib/data"
 import { dateToDb, errorMessage } from "../lib/format"
+import { TASK_TEMPLATES } from "../lib/taskTemplates"
 import {
   PRIORITY_LABELS,
   SYSTEM_LABELS,
@@ -9,6 +10,7 @@ import {
   TASK_SYSTEMS,
   type Task,
   type TaskPriority,
+  type TaskStep,
   type TaskSystem,
 } from "../types"
 import { ChevronDownIcon } from "./icons"
@@ -60,11 +62,16 @@ interface TaskFormProps {
   submitLabel: string
   // При создании необязательные поля свёрнуты, при редактировании раскрыты.
   detailsOpen: boolean
-  onSubmit: (fields: TaskFields) => Promise<void>
+  // Новая задача: типовые задачи с этапами и создание сразу в нескольких помещениях.
+  quickCreate?: boolean
+  onSubmit: (fields: TaskFields, extra: { steps: TaskStep[]; rooms: string[] }) => Promise<void>
 }
 
-export function TaskForm({ initial, directories, submitLabel, detailsOpen, onSubmit }: TaskFormProps) {
+export function TaskForm({ initial, directories, submitLabel, detailsOpen, quickCreate = false, onSubmit }: TaskFormProps) {
   const [values, setValues] = useState(initial)
+  const [steps, setSteps] = useState<string[]>([])
+  const [manyRooms, setManyRooms] = useState(false)
+  const [rooms, setRooms] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
 
@@ -77,6 +84,10 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, onSub
     const title = values.title.trim()
     if (!values.system || !values.floor || !title) {
       setError("Заполните систему, этаж и название.")
+      return
+    }
+    if (manyRooms && rooms.length === 0) {
+      setError("Отметьте помещения, в которых нужна задача.")
       return
     }
 
@@ -93,7 +104,7 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, onSub
         priority: values.priority,
         due_date: dateToDb(values.due_date),
         description: values.description.trim(),
-      })
+      }, { steps: steps.map((text) => ({ text, done: false })), rooms: manyRooms ? rooms : [] })
     } catch (submitError) {
       setError(errorMessage(submitError))
     } finally {
@@ -123,15 +134,38 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, onSub
           </select>
         </label>
 
+        {quickCreate && values.system && TASK_TEMPLATES[values.system].length > 0 && (
+          <div>
+            <p className="label">Типовые задачи</p>
+            <div className="flex flex-wrap gap-2">
+              {TASK_TEMPLATES[values.system].map((template) => (
+                <button
+                  key={template.title}
+                  type="button"
+                  aria-pressed={values.title === template.title && steps.length > 0}
+                  className={`btn min-h-12 px-3 text-base ${values.title === template.title && steps.length > 0 ? "btn-primary" : "border-gray-400 font-medium"}`}
+                  onClick={() => {
+                    setField("title", template.title)
+                    setSteps(template.steps)
+                  }}
+                >
+                  {template.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <label className="block">
           <span className="label">Этаж</span>
           <select
             className="field"
             value={values.floor}
             // Помещения у каждого этажа свои, поэтому при смене этажа помещение сбрасываем.
-            onChange={(event) =>
+            onChange={(event) => {
               setValues((current) => ({ ...current, floor: event.target.value, room: "" }))
-            }
+              setRooms([])
+            }}
           >
             <option value="">Выберите этаж</option>
             {directories.floors.map((floor) => (
@@ -159,21 +193,19 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, onSub
             onChange={(event) => setField("title", event.target.value)}
           />
         </label>
-      </div>
 
-      <details open={detailsOpen} className="group border-2 border-gray-300 bg-white">
-        <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-2">
-          <span className="min-w-0">
-            <span className="block font-semibold">Необязательные поля</span>
-            <span className="block text-base leading-snug text-gray-700">
-              Помещение, исполнитель, маркировка, срок
-            </span>
-          </span>
-          <span className="group-open:rotate-180">
-            <ChevronDownIcon />
-          </span>
-        </summary>
-        <div className="space-y-4 border-t-2 border-gray-300 p-4">
+        {steps.length > 0 && (
+          <div className="bg-gray-50 p-3 text-base leading-snug">
+            <p>
+              <span className="font-semibold">Этапы:</span> {steps.join(" → ")}
+            </p>
+            <button type="button" className="mt-1 font-semibold underline" onClick={() => setSteps([])}>
+              Без этапов
+            </button>
+          </div>
+        )}
+
+        {!manyRooms ? (
           <label className="block">
             <span className="label">Помещение</span>
             <select
@@ -190,7 +222,53 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, onSub
               ))}
             </select>
           </label>
+        ) : (
+          <fieldset>
+            <legend className="label">Помещения: {rooms.length}</legend>
+            <div className="max-h-72 space-y-1 overflow-y-auto border-2 border-gray-300 p-2">
+              {floorRooms.map((room) => (
+                <label key={room.id} className="flex min-h-12 cursor-pointer items-center gap-3 px-1">
+                  <input
+                    type="checkbox"
+                    className="h-6 w-6 shrink-0"
+                    checked={rooms.includes(room.id)}
+                    onChange={(event) =>
+                      setRooms((current) => (event.target.checked ? [...current, room.id] : current.filter((id) => id !== room.id)))
+                    }
+                  />
+                  <span className="leading-snug">{room.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {quickCreate && values.floor && floorRooms.length > 1 && (
+          <button
+            type="button"
+            className="font-semibold underline"
+            onClick={() => {
+              setManyRooms(!manyRooms)
+              setRooms(values.room ? [values.room] : [])
+            }}
+          >
+            {manyRooms ? "Одно помещение" : "Сразу в нескольких помещениях"}
+          </button>
+        )}
+      </div>
 
+      <details open={detailsOpen} className="group border-2 border-gray-300 bg-white">
+        <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-2">
+          <span className="min-w-0">
+            <span className="block font-semibold">Необязательные поля</span>
+            <span className="block text-base leading-snug text-gray-700">
+              Исполнитель, маркировка, срок, описание
+            </span>
+          </span>
+          <span className="group-open:rotate-180">
+            <ChevronDownIcon />
+          </span>
+        </summary>
+        <div className="space-y-4 border-t-2 border-gray-300 p-4">
           <label className="block">
             <span className="label">Исполнитель</span>
             <select

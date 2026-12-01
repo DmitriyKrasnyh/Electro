@@ -1,0 +1,332 @@
+import type { DeviceKind, LoadKind, Panel, PanelDevice, Phase } from "../types"
+
+// Расчёты для редактора щита. Это помощник, а не проект: любое значение можно поменять
+// вручную, а результат перед сборкой проверяет человек с допуском.
+//
+// Допущения:
+// - напряжение 230 В (фаза) и 400 В (линейное), cos φ = 0,9 для всех нагрузок;
+// - кабель медный, прокладка скрытая, длительно допустимые токи по ПУЭ табл. 1.3.4
+//   (с запасом: сечение выбирается по номиналу автомата, а не по току нагрузки);
+// - падение напряжения в линии не больше 5 %.
+
+export const COS_PHI = 0.9
+export const MAX_VOLTAGE_DROP = 5 // %
+const COPPER_RESISTIVITY = 0.0175 // Ом·мм²/м
+
+// Пустые числа приходят с сервера как "", поэтому все числа читаем через эту функцию.
+export function num(value: unknown): number {
+  const result = Number(value)
+  return Number.isFinite(result) ? result : 0
+}
+
+// --- Библиотека аппаратов ---
+
+export interface DeviceTemplate {
+  kind: DeviceKind
+  title: string // в палитре
+  prefix: string // буквы позиционного обозначения (ГОСТ 2.710)
+  poles: number
+  width: number // модулей
+  rating?: number
+  curve?: string
+  leak_ma?: number
+  load_kind?: LoadKind
+  // Защитный аппарат с номиналом: для него есть подбор по мощности.
+  protective: boolean
+}
+
+export const DEVICE_LIBRARY: DeviceTemplate[] = [
+  { kind: "breaker", title: "Автомат", prefix: "QF", poles: 1, width: 1, rating: 16, curve: "C", protective: true },
+  { kind: "rcbo", title: "Дифавтомат", prefix: "QFD", poles: 2, width: 2, rating: 16, curve: "C", leak_ma: 30, load_kind: "sockets", protective: true },
+  { kind: "rcd", title: "УЗО", prefix: "QD", poles: 2, width: 2, rating: 40, leak_ma: 30, protective: true },
+  { kind: "switch", title: "Выключатель нагрузки", prefix: "QS", poles: 3, width: 3, rating: 63, protective: false },
+  { kind: "contactor", title: "Контактор", prefix: "KM", poles: 2, width: 1, rating: 25, protective: false },
+  { kind: "relay", title: "Реле", prefix: "KV", poles: 1, width: 1, protective: false },
+  { kind: "spd", title: "УЗИП", prefix: "FV", poles: 4, width: 4, protective: false },
+  { kind: "meter", title: "Счётчик", prefix: "PI", poles: 4, width: 7, protective: false },
+  { kind: "psu", title: "Блок питания", prefix: "G", poles: 1, width: 4, protective: false },
+  { kind: "terminal", title: "Клеммы", prefix: "XT", poles: 1, width: 1, protective: false },
+  { kind: "blank", title: "Заглушка (пусто)", prefix: "", poles: 1, width: 1, protective: false },
+  { kind: "custom", title: "Свой аппарат", prefix: "A", poles: 1, width: 1, protective: false },
+]
+
+export function template(kind: DeviceKind): DeviceTemplate {
+  return DEVICE_LIBRARY.find((item) => item.kind === kind) ?? DEVICE_LIBRARY[DEVICE_LIBRARY.length - 1]
+}
+
+export const LOAD_KIND_LABELS: Record<LoadKind, string> = {
+  lighting: "Освещение",
+  sockets: "Розетки",
+  power: "Силовая нагрузка",
+  other: "Другое",
+}
+
+export const LOAD_KINDS: LoadKind[] = ["lighting", "sockets", "power", "other"]
+export const PHASES: Phase[] = ["L1", "L2", "L3"]
+export const CURVES = ["B", "C", "D"]
+
+// --- Подбор по мощности ---
+
+export const BREAKER_RATINGS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250]
+
+// Медь, скрытая прокладка: наибольший номинал автомата для сечения.
+// 1,5 мм² — 10 А, 2,5 — 16 А (до 20 А для силовых), 4 — 25 А, 6 — 32 А и т. д.
+const CABLE_FOR_RATING: { section: number; maxRating: number }[] = [
+  { section: 1.5, maxRating: 10 },
+  { section: 2.5, maxRating: 20 },
+  { section: 4, maxRating: 25 },
+  { section: 6, maxRating: 32 },
+  { section: 10, maxRating: 50 },
+  { section: 16, maxRating: 63 },
+  { section: 25, maxRating: 80 },
+  { section: 35, maxRating: 100 },
+  { section: 50, maxRating: 125 },
+  { section: 70, maxRating: 160 },
+  { section: 95, maxRating: 200 },
+  { section: 120, maxRating: 250 },
+]
+export const CABLE_SECTIONS = CABLE_FOR_RATING.map((row) => row.section)
+
+const MIN_RATING: Record<LoadKind, number> = { lighting: 10, sockets: 16, power: 10, other: 6 }
+
+// Ток нагрузки, А.
+export function loadCurrent(powerKw: number, phases: number): number {
+  if (powerKw <= 0) return 0
+  return phases === 3 ? (powerKw * 1000) / (Math.sqrt(3) * 400 * COS_PHI) : (powerKw * 1000) / (230 * COS_PHI)
+}
+
+export function nextRating(current: number, minimum = 6): number {
+  return BREAKER_RATINGS.find((rating) => rating >= current && rating >= minimum) ?? BREAKER_RATINGS[BREAKER_RATINGS.length - 1]
+}
+
+export function sectionForRating(rating: number): number {
+  return (CABLE_FOR_RATING.find((row) => row.maxRating >= rating) ?? CABLE_FOR_RATING[CABLE_FOR_RATING.length - 1]).section
+}
+
+// Падение напряжения в линии, %.
+export function voltageDrop(powerKw: number, phases: number, lengthM: number, section: number): number {
+  if (powerKw <= 0 || lengthM <= 0 || section <= 0) return 0
+  const current = loadCurrent(powerKw, phases)
+  const resistance = (COPPER_RESISTIVITY * lengthM) / section
+  // Однофазная линия: ток идёт туда и обратно. Трёхфазная: √3.
+  const drop = phases === 3 ? Math.sqrt(3) * current * resistance * COS_PHI : 2 * current * resistance * COS_PHI
+  return (drop / (phases === 3 ? 400 : 230)) * 100
+}
+
+export interface Suggestion {
+  current: number
+  rating: number
+  curve: string
+  section: number
+  cores: number // жил в кабеле: 3 для 1 фазы (L, N, PE), 5 для 3 фаз
+  drop: number
+  sectionRaisedForDrop: boolean
+  needsRcd: boolean
+}
+
+// Что подходит для нагрузки этого аппарата.
+export function suggest(device: Pick<PanelDevice, "power_kw" | "load_phases" | "load_kind" | "length_m">): Suggestion {
+  const phases = num(device.load_phases) === 3 ? 3 : 1
+  const power = num(device.power_kw)
+  const kind = (device.load_kind || "other") as LoadKind
+  const current = loadCurrent(power, phases)
+  const rating = nextRating(current, MIN_RATING[kind])
+  let section = sectionForRating(rating)
+  const length = num(device.length_m)
+  let raised = false
+  while (voltageDrop(power, phases, length, section) > MAX_VOLTAGE_DROP && section < CABLE_SECTIONS[CABLE_SECTIONS.length - 1]) {
+    section = CABLE_SECTIONS[CABLE_SECTIONS.indexOf(section) + 1]
+    raised = true
+  }
+  return {
+    current,
+    rating,
+    curve: kind === "power" ? "C" : kind === "lighting" ? "B" : "C",
+    section,
+    cores: phases === 3 ? 5 : 3,
+    drop: voltageDrop(power, phases, length, section),
+    sectionRaisedForDrop: raised,
+    needsRcd: kind === "sockets",
+  }
+}
+
+export function formatSection(section: number, cores: number): string {
+  return `${cores}×${section.toLocaleString("ru-RU")}`
+}
+
+// --- Дерево питания ---
+
+// Аппараты, которые питаются от этого (напрямую или через другие).
+export function descendants(deviceId: string, devices: PanelDevice[]): Set<string> {
+  const result = new Set<string>()
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const device of devices) {
+      if (device.parent && (device.parent === deviceId || result.has(device.parent)) && !result.has(device.id)) {
+        result.add(device.id)
+        grew = true
+      }
+    }
+  }
+  return result
+}
+
+// Нагрузка по фазам, А: сумма токов аппаратов, у которых задана мощность.
+// Трёхфазная нагрузка ложится на все три фазы. В однофазном щите всё на L1.
+export function phaseLoads(panel: Panel, devices: PanelDevice[]): Record<Phase, number> {
+  const loads: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
+  for (const device of devices) {
+    const power = num(device.power_kw)
+    if (power <= 0) continue
+    if (num(device.load_phases) === 3) {
+      const current = loadCurrent(power, 3)
+      PHASES.forEach((phase) => (loads[phase] += current))
+    } else {
+      const phase = num(panel.phases) === 1 ? "L1" : device.phase || effectivePhase(device, devices) || "L1"
+      loads[phase] += loadCurrent(power, 1)
+    }
+  }
+  return loads
+}
+
+// Фаза аппарата: своя или того, от кого он питается.
+export function effectivePhase(device: PanelDevice, devices: PanelDevice[]): Phase | "" {
+  const byId = new Map(devices.map((item) => [item.id, item]))
+  let current: PanelDevice | undefined = device
+  const seen = new Set<string>()
+  while (current && !seen.has(current.id)) {
+    if (current.phase) return current.phase
+    seen.add(current.id)
+    current = current.parent ? byId.get(current.parent) : undefined
+  }
+  return ""
+}
+
+// Равномерно раскладывает однофазные нагрузки по фазам: самые мощные первыми,
+// каждая на самую свободную фазу. Возвращает новые фазы для изменившихся аппаратов.
+export function balancePhases(panel: Panel, devices: PanelDevice[]): Map<string, Phase> {
+  const result = new Map<string, Phase>()
+  if (num(panel.phases) !== 3) return result
+  const loads: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
+  for (const device of devices) {
+    if (num(device.power_kw) > 0 && num(device.load_phases) === 3) {
+      PHASES.forEach((phase) => (loads[phase] += loadCurrent(num(device.power_kw), 3)))
+    }
+  }
+  const single = devices
+    .filter((device) => num(device.power_kw) > 0 && num(device.load_phases) !== 3 && num(device.poles) <= 2)
+    .sort((a, b) => num(b.power_kw) - num(a.power_kw))
+  for (const device of single) {
+    const phase = PHASES.reduce((best, next) => (loads[next] < loads[best] ? next : best), "L1" as Phase)
+    loads[phase] += loadCurrent(num(device.power_kw), 1)
+    if (device.phase !== phase) result.set(device.id, phase)
+  }
+  return result
+}
+
+// Вводной автомат: по наибольшей фазе с коэффициентом спроса и не меньше
+// ступени выше самой крупной группы (для селективности).
+export function suggestInput(panel: Panel, devices: PanelDevice[]): { current: number; rating: number } {
+  const loads = phaseLoads(panel, devices)
+  const current = Math.max(...PHASES.map((phase) => loads[phase])) * num(panel.demand_factor || 0.8)
+  const biggestGroup = Math.max(
+    0,
+    // УЗО от перегрузки не защищает, поэтому в селективность не входит.
+    ...devices
+      .filter((device) => device.parent && (device.kind === "breaker" || device.kind === "rcbo"))
+      .map((device) => num(device.rating)),
+  )
+  const step = BREAKER_RATINGS.find((rating) => rating > biggestGroup) ?? biggestGroup
+  return { current, rating: nextRating(Math.max(current, biggestGroup ? step : 0)) }
+}
+
+// --- Раскладка по рядам ---
+
+export function devicesInRow(devices: PanelDevice[], row: number): PanelDevice[] {
+  return devices.filter((device) => num(device.rail_row) === row).sort((a, b) => num(a.sort) - num(b.sort))
+}
+
+export function rowWidth(devices: PanelDevice[], row: number): number {
+  return devicesInRow(devices, row).reduce((sum, device) => sum + num(device.width), 0)
+}
+
+// Стандартные корпуса по числу модулей. Запас 20 % на будущие группы.
+const ENCLOSURES = [12, 24, 36, 48, 72, 96, 144, 216]
+export const RESERVE = 0.2
+
+export function suggestEnclosure(devices: PanelDevice[]): { modules: number; withReserve: number; enclosure: number } {
+  const modules = devices.reduce((sum, device) => sum + num(device.width), 0)
+  const withReserve = Math.ceil(modules * (1 + RESERVE))
+  return { modules, withReserve, enclosure: ENCLOSURES.find((size) => size >= withReserve) ?? withReserve }
+}
+
+// --- Обозначения и описания ---
+
+// Нумерует аппараты по порядку на рейках: QF1, QF2… QFD1… Свои обозначения у заглушек не ставим.
+export function autoLabels(devices: PanelDevice[], rows: number): Map<string, string> {
+  const counters = new Map<string, number>()
+  const result = new Map<string, string>()
+  const maxRow = Math.max(rows - 1, ...devices.map((device) => num(device.rail_row)))
+  for (let row = 0; row <= maxRow; row++) {
+    for (const device of devicesInRow(devices, row)) {
+      const prefix = template(device.kind).prefix
+      if (!prefix) continue
+      const next = (counters.get(prefix) ?? 0) + 1
+      counters.set(prefix, next)
+      const label = `${prefix}${next}`
+      if (device.label !== label) result.set(device.id, label)
+    }
+  }
+  return result
+}
+
+const POLES_TEXT: Record<number, string> = { 1: "1P", 2: "2P", 3: "3P", 4: "4P" }
+
+// Общее описание для списка закупки, без бренда.
+export function deviceDescription(device: PanelDevice): string {
+  const t = template(device.kind)
+  if (device.model) return device.model
+  const poles = POLES_TEXT[num(device.poles)] ?? ""
+  const rating = num(device.rating) ? `${num(device.rating)} А` : ""
+  switch (device.kind) {
+    case "breaker":
+      return `Автоматический выключатель ${poles} ${device.curve || "C"}${num(device.rating) || ""}, 4,5 кА`
+    case "rcbo":
+      return `Дифавтомат ${num(device.poles) >= 3 ? "3P+N" : "1P+N"} ${device.curve || "C"}${num(device.rating) || ""} ${num(device.leak_ma) || 30} мА, тип A`
+    case "rcd":
+      return `УЗО ${num(device.poles) >= 3 ? "4P" : "2P"} ${rating} ${num(device.leak_ma) || 30} мА, тип A`
+    case "switch":
+      return `Выключатель нагрузки ${poles} ${rating}`.trim()
+    case "contactor":
+      return `Контактор модульный ${rating} ${poles}`.trim()
+    case "blank":
+      return "Заглушка"
+    default:
+      return [t.title, poles, rating].filter(Boolean).join(" ")
+  }
+}
+
+export function deviceShortText(device: PanelDevice): string {
+  if (device.kind === "blank") return ""
+  const rating = num(device.rating)
+  if (device.kind === "breaker" || device.kind === "rcbo") return `${device.curve || "C"}${rating || ""}`
+  if (rating) return `${rating} А`
+  return template(device.kind).title
+}
+
+// --- Список для закупки: одинаковые аппараты одной строкой ---
+
+export function specRows(devices: PanelDevice[]): { description: string; count: number; width: number; labels: string[] }[] {
+  const rows = new Map<string, { description: string; count: number; width: number; labels: string[] }>()
+  for (const device of devices) {
+    if (device.kind === "blank") continue
+    const description = deviceDescription(device)
+    const row = rows.get(description) ?? { description, count: 0, width: num(device.width), labels: [] }
+    row.count += 1
+    if (device.label) row.labels.push(device.label)
+    rows.set(description, row)
+  }
+  return [...rows.values()]
+}
+

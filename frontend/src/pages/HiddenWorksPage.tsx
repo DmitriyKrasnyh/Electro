@@ -1,11 +1,12 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react"
-import { useSearchParams } from "react-router"
+import { useLocation, useNavigate, useSearchParams } from "react-router"
 import { CameraIcon, ImageIcon } from "../components/icons"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { PhotoViewer } from "../components/PhotoViewer"
 import { useGoBack } from "../hooks/useGoBack"
 import { useLoad } from "../hooks/useLoad"
+import { useRememberedFilters } from "../hooks/useRememberedFilters"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
 import { compressPhoto } from "../lib/compressPhoto"
 import {
@@ -46,9 +47,20 @@ function placeText(photo: Pick<SitePhotoWithUrls, "floor" | "room">, directories
 
 export default function HiddenWorksPage() {
   const { data, error, reload } = useLoad(getSitePhotos, [])
-  const [pickedFile, setPickedFile] = useState<File | null>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  // Снимок могли сделать на другом экране (помещение, кнопка «+»): он приходит сюда готовым.
+  const [pickedFile, setPickedFile] = useState<File | null>(() => (location.state as { file?: File } | null)?.file ?? null)
   const [params, setParams] = useSearchParams()
   const closeViewer = useGoBack("/hidden-works")
+  useRememberedFilters("hidden-works", ["floor", "room", "system"], ["photo"])
+
+  // Файл из перехода забираем один раз: после «Назад» форма не должна открыться снова.
+  useEffect(() => {
+    if ((location.state as { file?: File } | null)?.file) {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    }
+  }, [])
 
   useRestoreScroll(Boolean(data))
 
@@ -124,6 +136,8 @@ export default function HiddenWorksPage() {
               {pickedFile ? (
                 <SitePhotoForm
                   file={pickedFile}
+                  defaultFloor={floor}
+                  defaultRoom={room}
                   objectId={data.object.id}
                   directories={directories}
                   onDone={() => setPickedFile(null)}
@@ -283,6 +297,9 @@ export default function HiddenWorksPage() {
 
 interface SitePhotoFormProps {
   file: File
+  // Место из фильтра экрана: если снимают из помещения, оно важнее запомненного.
+  defaultFloor: string
+  defaultRoom: string
   objectId: string
   directories: Directories
   onDone: () => void
@@ -290,8 +307,8 @@ interface SitePhotoFormProps {
 
 type Step = "idle" | "compressing" | "saving"
 
-function SitePhotoForm({ file, objectId, directories, onDone }: SitePhotoFormProps) {
-  const [initial] = useState(readPlace)
+function SitePhotoForm({ file, defaultFloor, defaultRoom, objectId, directories, onDone }: SitePhotoFormProps) {
+  const [initial] = useState(() => (defaultFloor ? { ...readPlace(), floor: defaultFloor, room: defaultRoom } : readPlace()))
   // Сохранённое место могли удалить: тогда начинаем с пустого.
   const [floor, setFloor] = useState(directories.floors.some((item) => item.id === initial.floor) ? initial.floor : "")
   const [room, setRoom] = useState(

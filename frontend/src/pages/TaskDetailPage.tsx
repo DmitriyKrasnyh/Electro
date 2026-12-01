@@ -1,10 +1,11 @@
-import { useState } from "react"
+import { useState, type ChangeEvent } from "react"
 import { Link, useParams } from "react-router"
 import { BlockPanel } from "../components/BlockPanel"
 import { ChainPanel } from "../components/ChainPanel"
 import { ChecklistPanel } from "../components/ChecklistPanel"
+import { Collapsible } from "../components/Collapsible"
 import { HistoryList } from "../components/HistoryList"
-import { PencilIcon } from "../components/icons"
+import { CameraIcon, PencilIcon } from "../components/icons"
 import { LoadStatus } from "../components/LoadStatus"
 import { MarkingPanel } from "../components/MarkingPanel"
 import { PageHeader } from "../components/PageHeader"
@@ -15,14 +16,15 @@ import { StatusPicker } from "../components/StatusPicker"
 import { StepsPanel } from "../components/StepsPanel"
 import { useLoad } from "../hooks/useLoad"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
-import { getDirectories, getHistory, getPhotos, getTask, getTasks, updateTask, type TaskChanges } from "../lib/data"
-import { formatDate, isOverdue, nameById } from "../lib/format"
-import { PRIORITY_LABELS, SYSTEM_LABELS } from "../types"
+import { getDirectories, getHistory, getPhotos, getTask, getTasks, updateTask, waitingOn, type TaskChanges } from "../lib/data"
+import { formatDate, hasPlanPoint, isOverdue, nameById } from "../lib/format"
+import { PRIORITY_LABELS, STATUS_LABELS, SYSTEM_LABELS, TASK_STATUSES } from "../types"
 
 export default function TaskDetailPage() {
   const { id = "" } = useParams()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<unknown>(null)
+  const [pickedPhoto, setPickedPhoto] = useState<File | null>(null)
 
   const { data, error, reload } = useLoad(async () => {
     const [task, directories, history, photos, tasks] = await Promise.all([
@@ -55,6 +57,22 @@ export default function TaskDetailPage() {
   }
 
   const task = data?.task
+  const tasksById = new Map((data?.tasks ?? []).map((item) => [item.id, item]))
+  const waiting = task ? waitingOn(task, tasksById) : null
+  const next = task ? TASK_STATUSES[TASK_STATUSES.indexOf(task.status) + 1] : undefined
+  const previous = task?.depends_on ? tasksById.get(task.depends_on) : undefined
+  const followers = task ? (data?.tasks ?? []).filter((item) => item.depends_on === task.id).length : 0
+  const chainSummary =
+    [previous ? `после: ${previous.title}` : "", followers ? `ждут её: ${followers}` : ""].filter(Boolean).join(" · ") || "не связана"
+
+  // Снимок с кнопки «Фото» вверху: форма подписи открывается в блоке фото.
+  function handleQuickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file) return
+    setPickedPhoto(file)
+    requestAnimationFrame(() => document.getElementById("photos")?.scrollIntoView({ behavior: "smooth" }))
+  }
 
   return (
     <>
@@ -82,9 +100,15 @@ export default function TaskDetailPage() {
             <section className="panel space-y-3">
               <h2 className="text-2xl leading-tight font-bold break-words">{task.title}</h2>
               <p className="leading-snug font-semibold">
-                {[nameById(data.directories.floors, task.floor), nameById(data.directories.rooms, task.room)]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {nameById(data.directories.floors, task.floor)}
+                {task.room && (
+                  <>
+                    {" · "}
+                    <Link to={`/rooms/${task.room}`} className="underline decoration-2 underline-offset-4">
+                      {nameById(data.directories.rooms, task.room)}
+                    </Link>
+                  </>
+                )}
               </p>
               <dl className="space-y-1 text-base">
                 <Detail label="Исполнитель" value={nameById(data.directories.users, task.assignee) || "Не назначен"} />
@@ -97,27 +121,64 @@ export default function TaskDetailPage() {
                   />
                 )}
               </dl>
+              {waiting && <p className="leading-snug font-semibold break-words text-amber-800">Ждёт: {waiting.title}</p>}
               {task.description && <p className="leading-snug break-words whitespace-pre-line">{task.description}</p>}
             </section>
 
-            <StatusPicker
-              status={task.status}
-              disabled={saving}
-              onChange={(status) => void save({ status })}
-            />
+            {/* Два самых частых действия на объекте: следующий статус и фото. */}
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              {next ? (
+                <button type="button" className="btn btn-primary px-2" disabled={saving} onClick={() => void save({ status: next })}>
+                  Дальше: {STATUS_LABELS[next]}
+                </button>
+              ) : (
+                <p className="flex min-h-14 items-center justify-center border-2 border-green-700 bg-green-50 px-2 font-semibold text-green-900">
+                  Задача сдана
+                </p>
+              )}
+              <label className="btn px-3">
+                <CameraIcon />
+                Фото
+                <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={handleQuickPhoto} />
+              </label>
+            </div>
+
+            <Collapsible title="Статус" value={`${STATUS_LABELS[task.status]} · выбрать другой`}>
+              <StatusPicker status={task.status} disabled={saving} onChange={(status) => void save({ status })} />
+            </Collapsible>
             <BlockPanel task={task} disabled={saving} onSave={save} />
-            <MarkingPanel marking={task.marking} disabled={saving} onSave={save} />
-            <PlanPointPanel task={task} floor={data.directories.floors.find((floor) => floor.id === task.floor)} />
             <StepsPanel task={task} users={data.directories.users} disabled={saving} onSave={save} />
-            <ChainPanel task={task} tasks={data.tasks} disabled={saving} onSave={save} />
 
             {/* Чек-лист нужен в первую очередь для щитов. У других систем показываем его, если он уже заполнен. */}
             {(task.system === "panels" || (task.checklist?.length ?? 0) > 0) && (
               <ChecklistPanel checklist={task.checklist} disabled={saving} onSave={save} />
             )}
 
-            <PhotoGallery taskId={task.id} photos={data.photos} users={data.directories.users} />
-            <HistoryList task={task} history={data.history} users={data.directories.users} />
+            <PhotoGallery
+              taskId={task.id}
+              photos={data.photos}
+              users={data.directories.users}
+              pickedFile={pickedPhoto}
+              onPickedFileChange={setPickedPhoto}
+            />
+
+            {/* Редкие блоки свёрнуты: в строке видно главное, чтобы не открывать без нужды. */}
+            <Collapsible title="Маркировка" value={task.marking || "не указана"}>
+              <MarkingPanel marking={task.marking} disabled={saving} onSave={save} />
+            </Collapsible>
+            <Collapsible title="Точка на плане" value={hasPlanPoint(task) ? "поставлена" : "не поставлена"}>
+              <PlanPointPanel task={task} floor={data.directories.floors.find((floor) => floor.id === task.floor)} />
+            </Collapsible>
+            <Collapsible
+              title="Цепочка работ"
+              value={chainSummary}
+              defaultOpen={Boolean(waiting)}
+            >
+              <ChainPanel task={task} tasks={data.tasks} disabled={saving} onSave={save} />
+            </Collapsible>
+            <Collapsible title="История изменений" value={`записей: ${data.history.filter((row) => row.field !== "created").length}`}>
+              <HistoryList task={task} history={data.history} users={data.directories.users} />
+            </Collapsible>
           </>
         )}
       </main>

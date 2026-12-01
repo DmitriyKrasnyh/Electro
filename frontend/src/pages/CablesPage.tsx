@@ -4,6 +4,7 @@ import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { CheckIcon, PinIcon } from "../components/icons"
 import { useLoad } from "../hooks/useLoad"
+import { useRememberedFilters } from "../hooks/useRememberedFilters"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
 import { getCableJournal, setCableStage, type Directories } from "../lib/data"
 import { errorMessage, formatDateTime, hasPlanPoint, nameById } from "../lib/format"
@@ -14,8 +15,10 @@ import { CABLE_STAGES, CABLE_STAGE_LABELS, SYSTEM_LABELS, TASK_SYSTEMS, type Cab
 // Выбор этапа, системы и этажа хранится в адресе: после «Назад» он сохраняется.
 export default function CablesPage() {
   const [params, setParams] = useSearchParams()
+  useRememberedFilters("cables", ["stage", "system", "floor", "left"], ["q"])
   const { data, error, reload } = useLoad(getCableJournal, [])
-  const [search, setSearch] = useState("")
+  // Поиск можно передать ссылкой: /cables?q=i64 (из экрана помещения и общего поиска).
+  const [search, setSearch] = useState(() => params.get("q") ?? "")
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState("")
   useRestoreScroll(Boolean(data))
@@ -260,7 +263,15 @@ function LineGroup({ title, roomId, lines, onlyLeft, stage, directories }: LineG
     <section className="space-y-2">
       {/* Заголовок на всю ширину: рядом с кнопкой длинные названия переносились посреди слова. */}
       <div className="space-y-1 pt-2">
-        <h2 className="text-xl leading-tight font-bold break-words">{title}</h2>
+        <h2 className="text-xl leading-tight font-bold break-words">
+          {room ? (
+            <Link to={`/rooms/${room.id}`} className="underline decoration-2 underline-offset-4">
+              {title}
+            </Link>
+          ) : (
+            title
+          )}
+        </h2>
         <div className="flex min-h-14 items-center justify-between gap-3">
           <span className="text-lg font-semibold text-gray-700 tabular-nums">
             {done} из {lines.length}

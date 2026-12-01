@@ -87,8 +87,12 @@ export default function DirectoriesPage() {
                           disabled={saving}
                           onSave={(name) => run(() => renameRoom(room.id, name))}
                           actions={
-                            // Точку помещения ставят на плане этажа. Тёмная кнопка: точка уже стоит.
-                            floor.plan && (
+                            <>
+                            <Link to={`/rooms/${room.id}`} className="btn shrink-0 px-3 text-base" aria-label={`Открыть помещение ${room.name}`}>
+                              Открыть
+                            </Link>
+                            {/* Точку помещения ставят на плане этажа. Тёмная кнопка: точка уже стоит. */}
+                            {floor.plan && (
                               <Link
                                 to={`/floors/${floor.id}/plan?room=${room.id}`}
                                 className={`btn w-14 shrink-0 px-0 ${hasPlanPoint(room) ? "btn-primary" : "border-gray-400"}`}
@@ -96,7 +100,8 @@ export default function DirectoriesPage() {
                               >
                                 <PinIcon />
                               </Link>
-                            )
+                            )}
+                            </>
                           }
                         />
                       </li>

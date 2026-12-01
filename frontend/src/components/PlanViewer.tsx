@@ -41,6 +41,8 @@ interface PlanViewerProps {
   focus: { x: number; y: number } | null // куда приблизиться при открытии
   // Без этого обработчика точки не нажимаются: нужно, когда ставят новую точку рядом с чужой.
   onTapMarker?: (id: string) => void
+  // Нажатие на номер помещения. Точки задач важнее: их проверяем раньше.
+  onTapLabel?: (id: string) => void
   onTapPlan: (x: number, y: number) => void
 }
 
@@ -62,6 +64,7 @@ export function PlanViewer({
   draft,
   focus,
   onTapMarker,
+  onTapLabel,
   onTapPlan,
 }: PlanViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -230,6 +233,22 @@ export function PlanViewer({
       }
       if (nearest) {
         onTapMarker(nearest.id)
+        return
+      }
+    }
+
+    if (onTapLabel) {
+      let nearest: { id: string; distance: number } | null = null
+      for (const label of labels) {
+        const labelX = x + (label.x / 100) * size.width * scale
+        const labelY = y + (label.y / 100) * size.height * scale
+        const distance = Math.hypot(tap.x - labelX, tap.y - labelY)
+        if (distance <= MARKER_HIT_RADIUS && (!nearest || distance < nearest.distance)) {
+          nearest = { id: label.id, distance }
+        }
+      }
+      if (nearest) {
+        onTapLabel(nearest.id)
         return
       }
     }
