@@ -3,7 +3,8 @@ import { Link, useParams, useSearchParams } from "react-router"
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from "../components/icons"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
-import { PanelDrawing, PHASE_COLORS } from "../components/PanelDrawing"
+import { PanelDrawing, PHASE_COLORS, type PhaseFilter } from "../components/PanelDrawing"
+import { AutoBuildSection, CheckSection, DeviceLoads, LoadsSection, RcdGroup } from "../components/PanelLoads"
 import { PanelSchema } from "../components/PanelSchema"
 import { useLoad } from "../hooks/useLoad"
 import type { Directories } from "../lib/data"
@@ -28,6 +29,7 @@ import {
   suggestEnclosure,
   suggestInput,
   template,
+  withLoads,
 } from "../lib/panelCalc"
 import {
   addDevice,
@@ -35,6 +37,7 @@ import {
   deleteDevice,
   getPanelData,
   moveDevice,
+  moveDeviceTo,
   setAssembled,
   updateDevice,
   updateDevices,
@@ -57,6 +60,7 @@ export default function PanelPage() {
   const { data, error, reload } = useLoad(() => getPanelData(id), [id])
   const [params, setParams] = useSearchParams()
   const [message, setMessage] = useState("")
+  const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>("")
   const selectedId = params.get("device") ?? ""
 
   function select(deviceId: string) {
@@ -75,7 +79,17 @@ export default function PanelPage() {
   }
 
   const { panel, devices } = data
+  // Аппараты с мощностью от подключённых потребителей: для рисунка, расчётов и проверки.
+  const loaded = withLoads(devices, data.loads)
   const selected = devices.find((device) => device.id === selectedId)
+  const empty = devices.length === 0
+
+  const loadsBlock = (
+    <>
+      <LoadsSection data={data} devices={loaded} />
+      <AutoBuildSection data={data} onBuilt={() => setMessage("Щит собран из потребителей. Проверьте и поправьте при необходимости.")} />
+    </>
+  )
 
   // Действия для всего щита сразу показывают, что сделали: правка большая и не всегда заметна.
   async function run(action: () => Promise<void>, done: string) {
@@ -105,21 +119,47 @@ export default function PanelPage() {
           Подбор аппаратов и сечений — черновик. Перед сборкой его проверяет человек с допуском.
         </p>
 
+        {empty && loadsBlock}
+
         <section className="panel space-y-3">
           <h2 className="panel-title">Щит</h2>
           <p className="text-base text-gray-700">
-            Нажмите на аппарат, чтобы изменить его, переставить или назначить кабель. Справа от щита — отходящие кабели:
+            Нажмите на аппарат, чтобы изменить его или назначить кабель. Мышью аппарат можно перетащить. Провода к
+            аппаратам рисуются сами по полю «Питается от». Справа — отходящие кабели:
             <span className="font-semibold text-green-800"> зелёный</span> проведён, <span className="font-semibold text-gray-600">серый пунктир</span> ещё нет,
             <span className="font-semibold text-red-700"> красный</span> кабель не назначен.
           </p>
+          {num(panel.phases) === 3 && (
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Показать фазу">
+              <span className="text-base font-semibold">Фаза:</span>
+              {(["", "L1", "L2", "L3"] as PhaseFilter[]).map((value) => (
+                <button
+                  key={value || "all"}
+                  type="button"
+                  aria-pressed={phaseFilter === value}
+                  onClick={() => setPhaseFilter(value)}
+                  className={`btn min-h-11 px-3 text-base ${phaseFilter === value ? "btn-primary" : "border-gray-400 font-medium"}`}
+                  style={value && phaseFilter !== value ? { borderBottom: `5px solid ${PHASE_COLORS[value]}` } : undefined}
+                >
+                  {value || "Все"}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="overflow-x-auto border-2 border-gray-200 bg-white">
             <PanelDrawing
               panel={panel}
-              devices={devices}
+              devices={loaded}
+              loads={data.loads}
               cableLines={data.cableLines}
               directories={data.directories}
               selected={selectedId}
+              phaseFilter={phaseFilter}
               onSelect={select}
+              onMove={(deviceId, row, index) => {
+                const device = devices.find((item) => item.id === deviceId)
+                if (device) void moveDeviceTo(panel, device, devices, row, index)
+              }}
             />
           </div>
           <AddDeviceBar panel={panel} devices={devices} onAdded={(device) => select(device.id)} />
@@ -130,7 +170,7 @@ export default function PanelPage() {
                 className="btn w-full px-2"
                 onClick={() =>
                   void run(async () => {
-                    const phases = balancePhases(panel, devices)
+                    const phases = balancePhases(panel, loaded)
                     await updateDevices(
                       panel,
                       "распределение по фазам",
@@ -171,12 +211,16 @@ export default function PanelPage() {
           />
         )}
 
-        <Summary panel={panel} devices={devices} />
+        <CheckSection data={data} devices={loaded} onSelect={select} />
+
+        {!empty && loadsBlock}
+
+        <Summary panel={panel} devices={loaded} />
 
         <section className="panel space-y-3">
           <h2 className="panel-title">Однолинейная схема</h2>
           <div className="overflow-x-auto border-2 border-gray-200 bg-white p-2">
-            <PanelSchema panel={panel} devices={devices} cableLines={data.cableLines} directories={data.directories} />
+            <PanelSchema panel={panel} devices={loaded} cableLines={data.cableLines} directories={data.directories} />
           </div>
           <p className="text-base text-gray-700">Схема строится по полю «Питается от» у каждого аппарата.</p>
         </section>
@@ -263,7 +307,12 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
   const [saving, setSaving] = useState(false)
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
 
-  const powerFields = { power_kw: parseNumber(form.power_kw), load_phases: form.load_phases, load_kind: form.load_kind, length_m: parseNumber(form.length_m) }
+  // С подключёнными потребителями мощность, фазы и тип считаются по ним, вручную не вводятся.
+  const attached = data.loads.filter((load) => load.device === device.id)
+  const computed = withLoads([device], data.loads)[0]
+  const powerFields = attached.length
+    ? { power_kw: num(computed.power_kw), load_phases: num(computed.load_phases), load_kind: computed.load_kind, length_m: parseNumber(form.length_m) || num(computed.length_m) }
+    : { power_kw: parseNumber(form.power_kw), load_phases: form.load_phases, load_kind: form.load_kind, length_m: parseNumber(form.length_m) }
   const hint = powerFields.power_kw > 0 ? suggest(powerFields) : null
   const below = descendants(device.id, devices)
   const parentOptions = devices.filter((other) => other.id !== device.id && !below.has(other.id) && other.kind !== "blank")
@@ -278,11 +327,10 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
       rating: parseNumber(form.rating),
       curve: form.curve,
       leak_ma: parseNumber(form.leak_ma),
-      power_kw: powerFields.power_kw,
-      load_phases: form.load_phases,
-      load_kind: form.load_kind,
+      // Мощность от потребителей не записываем в аппарат: она считается на лету.
+      ...(attached.length ? {} : { power_kw: powerFields.power_kw, load_phases: form.load_phases, load_kind: form.load_kind }),
       phase: form.phase,
-      length_m: powerFields.length_m,
+      length_m: parseNumber(form.length_m),
       parent: form.parent,
     }
   }
@@ -323,7 +371,7 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
   const showProtection = t.protective || device.kind === "switch" || device.kind === "contactor" || device.kind === "custom"
 
   return (
-    <section className="panel space-y-4 border-gray-950">
+    <section id="device-editor" className="panel scroll-mt-24 space-y-4 border-gray-950">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-bold">
           {device.label || t.title} <span className="font-semibold text-gray-700">· {t.title}</span>
@@ -415,11 +463,16 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
           </select>
         </Field>
 
-        {/* Нагрузка: для подбора номинала, сечения и фаз */}
-        <fieldset className="space-y-3 border-2 border-gray-200 p-3">
+        {/* Нагрузка: для подбора номинала, сечения и фаз. У УЗО своей нагрузки нет: она у автоматов снизу. */}
+        {device.kind !== "rcd" && <fieldset className="space-y-3 border-2 border-gray-200 p-3">
           <legend className="px-1 text-base font-semibold">Нагрузка</legend>
+          {attached.length > 0 ? (
+            <p className="text-base leading-snug">
+              По потребителям: <b>{num(computed.power_kw).toLocaleString("ru-RU")} кВт</b>, {num(computed.load_phases) === 3 ? "3 фазы" : "1 фаза"}. Список — ниже.
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Field label="Тип">
+            {!attached.length && <Field label="Тип">
               <select className="field" value={form.load_kind} onChange={(event) => set({ load_kind: event.target.value as LoadKind | "" })}>
                 <option value="">—</option>
                 {LOAD_KINDS.map((value) => (
@@ -428,21 +481,21 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
                   </option>
                 ))}
               </select>
-            </Field>
-            <Field label="Мощность, кВт">
+            </Field>}
+            {!attached.length && <Field label="Мощность, кВт">
               <input className="field" inputMode="decimal" value={form.power_kw} onChange={(event) => set({ power_kw: event.target.value })} />
-            </Field>
-            <Field label="Фаз у нагрузки">
+            </Field>}
+            {!attached.length && <Field label="Фаз у нагрузки">
               <select className="field" value={form.load_phases} onChange={(event) => set({ load_phases: Number(event.target.value) })}>
                 <option value={1}>1</option>
                 <option value={3}>3</option>
               </select>
-            </Field>
+            </Field>}
             <Field label="Длина линии, м">
               <input className="field" inputMode="decimal" value={form.length_m} onChange={(event) => set({ length_m: event.target.value })} />
             </Field>
           </div>
-          {num(panel.phases) === 3 && form.load_phases === 1 && (
+          {num(panel.phases) === 3 && powerFields.load_phases !== 3 && (
             <div>
               <p className="label">Фаза</p>
               <div className="grid grid-cols-4 gap-2">
@@ -477,7 +530,7 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
               )}
             </div>
           )}
-        </fieldset>
+        </fieldset>}
 
         {error && (
           <p role="alert" className="font-semibold text-red-800">
@@ -489,7 +542,10 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
         </button>
       </form>
 
-      <CableBlock data={data} device={device} suggestedCores={hint ? formatSection(hint.section, hint.cores) : ""} />
+      {(device.kind === "rcd" || device.kind === "rcbo") && <RcdGroup data={data} device={device} />}
+      {device.kind !== "rcd" && device.kind !== "blank" && <DeviceLoads data={data} device={device} />}
+
+      {device.kind !== "rcd" && <CableBlock data={data} device={device} suggestedCores={hint ? formatSection(hint.section, hint.cores) : ""} />}
 
       <div className="space-y-2 border-t-2 border-gray-200 pt-3">
         {device.assembled_at ? (
@@ -819,7 +875,7 @@ function SpecList({ data }: { data: PanelData }) {
     setError("")
     try {
       const { downloadPanelSpec } = await import("../lib/panelExport")
-      await downloadPanelSpec(data.panel, data.devices, data.cableLines, data.directories, data.object)
+      await downloadPanelSpec(data.panel, withLoads(data.devices, data.loads), data.cableLines, data.directories, data.object, data.loads)
     } catch (exportError) {
       console.error("Выгрузка щита", exportError)
       setError(errorMessage(exportError))

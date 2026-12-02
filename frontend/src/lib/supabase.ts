@@ -130,4 +130,5 @@ export const SERVER_TABLES: Record<string, string> = {
   site_photos: "site_photos",
   panels: "panels",
   panel_devices: "panel_devices",
+  panel_loads: "panel_loads",
 }

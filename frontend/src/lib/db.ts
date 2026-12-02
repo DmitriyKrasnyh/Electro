@@ -5,6 +5,7 @@ import type {
   GroundMeasurement,
   Panel,
   PanelDevice,
+  PanelLoad,
   Photo,
   ProjectDocument,
   ProjectObject,
@@ -97,6 +98,7 @@ class AppDatabase extends Dexie {
   site_photos!: Table<LocalSitePhoto, string>
   panels!: Table<Panel, string>
   panel_devices!: Table<PanelDevice, string>
+  panel_loads!: Table<PanelLoad, string>
   outbox!: Table<OutboxItem, number>
   meta!: Table<{ key: string; value: string }, string>
 
@@ -138,6 +140,10 @@ class AppDatabase extends Dexie {
       panels: "id",
       panel_devices: "id, panel",
     })
+    // Потребители щитов.
+    this.version(6).stores({
+      panel_loads: "id, panel",
+    })
   }
 }
 
@@ -161,6 +167,7 @@ export const SYNCED_COLLECTIONS = [
   "site_photos",
   "panels",
   "panel_devices",
+  "panel_loads",
 ]
 
 // Стирает с устройства все данные. Вызывается при выходе из приложения.

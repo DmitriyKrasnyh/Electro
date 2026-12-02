@@ -5,7 +5,7 @@ import { PanelDrawing } from "../components/PanelDrawing"
 import { PanelSchema } from "../components/PanelSchema"
 import { useLoad } from "../hooks/useLoad"
 import { formatDate, nameById } from "../lib/format"
-import { deviceDescription, devicesInRow, effectivePhase, num, template } from "../lib/panelCalc"
+import { deviceDescription, devicesInRow, effectivePhase, loadsOf, num, template, withLoads } from "../lib/panelCalc"
 import { getPanelData } from "../lib/panels"
 
 // Всё для печати: наклейки над аппаратами в натуральную величину (модуль 18 мм),
@@ -29,7 +29,8 @@ export default function PanelPrintPage() {
     )
   }
 
-  const { panel, devices, cableLines, directories } = data
+  const { panel, cableLines, directories, loads } = data
+  const devices = withLoads(data.devices, loads)
   const lines = new Map(cableLines.map((line) => [line.id, line]))
   const rows = Math.max(num(panel.rail_rows), 1, ...devices.map((device) => num(device.rail_row) + 1))
   const ordered = Array.from({ length: rows }, (_, row) => devicesInRow(devices, row)).flat()
@@ -111,7 +112,12 @@ export default function PanelPrintPage() {
                   return (
                     <tr key={device.id}>
                       <td className="border border-gray-950 px-1 py-0.5 font-bold">{device.label || template(device.kind).prefix}</td>
-                      <td className="border border-gray-950 px-1 py-0.5">{device.name}</td>
+                      <td className="border border-gray-950 px-1 py-0.5">
+                        {device.name}
+                        {loadsOf(device.id, loads).length > 0 && (
+                          <span className="block text-xs text-gray-700">{loadsOf(device.id, loads).map((load) => load.name).join(", ")}</span>
+                        )}
+                      </td>
                       <td className="border border-gray-950 px-1 py-0.5">{deviceDescription(device)}</td>
                       <td className="border border-gray-950 px-1 py-0.5">
                         {num(device.load_phases) === 3 || num(device.poles) >= 3 ? "L1-L3" : effectivePhase(device, devices)}

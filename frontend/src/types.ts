@@ -220,6 +220,20 @@ export interface PanelDevice extends BaseRecord {
   assembled_by: string
 }
 
+// Потребитель щита: нагрузка в помещении. Подключается к автомату (device).
+export interface PanelLoad extends BaseRecord {
+  panel: string
+  device: string
+  room: string
+  kind: string // ключ каталога, см. lib/loadCatalog.ts
+  name: string
+  power_kw: number
+  phases: number
+  wet: boolean
+  length_m: number
+  sort: number
+}
+
 // Списки значений в порядке показа на экране.
 export const TASK_SYSTEMS: TaskSystem[] = ["skud", "video", "emergency_light", "scs", "electric", "panels", "grounding"]
 export const TASK_STATUSES: TaskStatus[] = ["not_started", "in_progress", "mounted", "checked", "done"]

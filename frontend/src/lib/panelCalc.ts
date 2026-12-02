@@ -1,4 +1,5 @@
-import type { DeviceKind, LoadKind, Panel, PanelDevice, Phase } from "../types"
+import { catalogItem } from "./loadCatalog"
+import type { DeviceKind, LoadKind, Panel, PanelDevice, PanelLoad, Phase } from "../types"
 
 // Расчёты для редактора щита. Это помощник, а не проект: любое значение можно поменять
 // вручную, а результат перед сборкой проверяет человек с допуском.
@@ -330,3 +331,71 @@ export function specRows(devices: PanelDevice[]): { description: string; count: 
   return [...rows.values()]
 }
 
+
+// --- Потребители ---
+
+const KIND_PRIORITY: LoadKind[] = ["power", "sockets", "lighting", "other"]
+
+// Аппараты с подставленной нагрузкой от подключённых потребителей: мощность — сумма,
+// фаз — 3, если хоть один трёхфазный, тип — самый «тяжёлый» из потребителей.
+// Аппарат без потребителей остаётся как есть (мощность могли вписать вручную).
+export function withLoads(devices: PanelDevice[], loads: PanelLoad[]): PanelDevice[] {
+  const byDevice = new Map<string, PanelLoad[]>()
+  for (const load of loads) {
+    if (!load.device) continue
+    byDevice.set(load.device, [...(byDevice.get(load.device) ?? []), load])
+  }
+  return devices.map((device) => {
+    const attached = byDevice.get(device.id)
+    if (!attached || attached.length === 0) return device
+    const kinds = attached.map((load) => catalogItem(load.kind).loadKind)
+    return {
+      ...device,
+      power_kw: Math.round(attached.reduce((sum, load) => sum + num(load.power_kw), 0) * 1000) / 1000,
+      load_phases: attached.some((load) => num(load.phases) === 3) ? 3 : 1,
+      load_kind: KIND_PRIORITY.find((kind) => kinds.includes(kind)) ?? "other",
+      length_m: num(device.length_m) || Math.max(0, ...attached.map((load) => num(load.length_m))),
+    }
+  })
+}
+
+export function loadsOf(deviceId: string, loads: PanelLoad[]): PanelLoad[] {
+  return loads.filter((load) => load.device === deviceId).sort((a, b) => num(a.sort) - num(b.sort))
+}
+
+// УЗО, которое защищает аппарат: он сам (дифавтомат, УЗО) или ближайший выше по питанию.
+export function rcdOf(device: PanelDevice, devices: PanelDevice[]): PanelDevice | undefined {
+  const byId = new Map(devices.map((item) => [item.id, item]))
+  let current: PanelDevice | undefined = device
+  const seen = new Set<string>()
+  while (current && !seen.has(current.id)) {
+    if ((current.kind === "rcd" || current.kind === "rcbo") && num(current.leak_ma) > 0) return current
+    seen.add(current.id)
+    current = current.parent ? byId.get(current.parent) : undefined
+  }
+  return undefined
+}
+
+// Естественная утечка за УЗО, мА: по ПУЭ 7.1.83 — 0,4 мА на 1 А тока нагрузки
+// и 10 мкА на 1 м фазного провода, плюс утечка самих приборов из каталога.
+// devices — уже с подставленной нагрузкой (withLoads).
+export function leakage(rcd: PanelDevice, devices: PanelDevice[], loads: PanelLoad[]): number {
+  const below = rcd.kind === "rcbo" ? new Set([rcd.id]) : descendants(rcd.id, devices)
+  let total = 0
+  for (const device of devices) {
+    if (!below.has(device.id) || num(device.power_kw) <= 0) continue
+    total += 0.4 * loadCurrent(num(device.power_kw), num(device.load_phases)) + 0.01 * num(device.length_m)
+    total += loadsOf(device.id, loads).reduce((sum, load) => sum + catalogItem(load.kind).leakPerLoad, 0)
+  }
+  return total
+}
+
+// «3×2,5» → 2,5. Если сечение не разобрать — 0.
+export function sectionFromCores(cores: string): number {
+  const match = cores.replace(/\s/g, "").match(/[x×х*](\d+(?:[.,]\d+)?)$/i)
+  return match ? Number(match[1].replace(",", ".")) : 0
+}
+
+export function maxRatingForSection(section: number): number {
+  return CABLE_FOR_RATING.find((row) => row.section === section)?.maxRating ?? 0
+}

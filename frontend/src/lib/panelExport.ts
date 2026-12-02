@@ -1,7 +1,7 @@
 import type { Directories } from "./data"
 import { nameById } from "./format"
-import { deviceDescription, devicesInRow, effectivePhase, loadCurrent, num, specRows, suggestEnclosure, template } from "./panelCalc"
-import type { CableLine, Panel, PanelDevice, ProjectObject } from "../types"
+import { deviceDescription, devicesInRow, effectivePhase, loadCurrent, loadsOf, num, specRows, suggestEnclosure, template } from "./panelCalc"
+import type { CableLine, Panel, PanelDevice, PanelLoad, ProjectObject } from "../types"
 
 // Выгрузка щита в Excel: лист «Аппараты» для закупки и лист «Группы» с кабелями.
 // Библиотека большая, поэтому загружается только при нажатии «Скачать».
@@ -15,6 +15,7 @@ export async function downloadPanelSpec(
   cableLines: CableLine[],
   directories: Directories,
   object: ProjectObject | null,
+  loads: PanelLoad[] = [],
 ) {
   const { default: ExcelJS } = await import("exceljs")
   const workbook = new ExcelJS.Workbook()
@@ -41,7 +42,7 @@ export async function downloadPanelSpec(
   const groups = workbook.addWorksheet("Группы", {
     pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   })
-  groups.columns = [10, 30, 34, 10, 8, 10, 10, 14, 26, 16, 28, 10, 12].map((width) => ({ width }))
+  groups.columns = [10, 30, 34, 10, 8, 10, 10, 14, 26, 16, 28, 10, 12, 40].map((width) => ({ width }))
   groups.addRow([title]).font = { bold: true, size: 12 }
   groups.addRow([])
   const groupHead = groups.addRow([
@@ -58,6 +59,7 @@ export async function downloadPanelSpec(
     "Куда",
     "Проведён",
     "Собрано",
+    "Потребители",
   ])
   groupHead.font = { bold: true }
   groupHead.alignment = { wrapText: true, vertical: "middle" }
@@ -82,6 +84,9 @@ export async function downloadPanelSpec(
         line ? line.to_point || nameById(directories.rooms, line.room) : "",
         line?.laid_at ? "да" : line ? "нет" : "",
         device.assembled_at ? "да" : "",
+        loadsOf(device.id, loads)
+          .map((load) => `${load.name} ${num(load.power_kw)} кВт${load.room ? `, ${nameById(directories.rooms, load.room)}` : ""}`)
+          .join("; "),
       ])
     }
   }
