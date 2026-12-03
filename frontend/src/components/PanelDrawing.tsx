@@ -54,6 +54,7 @@ interface PanelDrawingProps {
   phaseFilter?: PhaseFilter
   onSelect?: (deviceId: string) => void
   onMove?: (deviceId: string, row: number, index: number) => void
+  scale?: number // масштаб рисунка: на телефоне меньше, чтобы щит было видно целиком
 }
 
 export function PanelDrawing({
@@ -66,6 +67,7 @@ export function PanelDrawing({
   phaseFilter = "",
   onSelect,
   onMove,
+  scale = 1,
 }: PanelDrawingProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<{ id: string; pointerId: number; startX: number; startY: number; moving: boolean; x: number; y: number } | null>(null)
@@ -194,8 +196,8 @@ export function PanelDrawing({
   return (
     <svg
       ref={svgRef}
-      width={width}
-      height={height}
+      width={Math.round(width * scale)}
+      height={Math.round(height * scale)}
       viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label={`Щит ${panel.name}`}

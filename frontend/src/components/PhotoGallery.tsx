@@ -43,7 +43,7 @@ export function PhotoGallery({ taskId, photos, users, pickedFile: outerFile, onP
   }
 
   return (
-    <section id="photos" className="panel scroll-mt-24">
+    <section id="photos" className="panel scroll-mt-36">
       <h2 className="panel-title">Фото{photos.length > 0 && `: ${photos.length}`}</h2>
 
       {pickedFile ? (

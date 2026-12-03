@@ -73,7 +73,47 @@ export function SpecSection({ data, devices }: { data: PanelData; devices: Panel
       {spec.list.length === 0 ? (
         <p className="text-gray-700">Аппаратов пока нет.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        {/* На телефоне — карточками: таблица в четыре колонки там не помещается. */}
+        <div className="space-y-3 sm:hidden">
+          {spec.list.map((category) => (
+            <div key={category.title} className="space-y-1">
+              <p className="text-sm font-bold tracking-wider text-gray-700 uppercase">{category.title}</p>
+              {category.rows.map((row) => (
+                <div key={row.description} className="border-b border-gray-200 pb-1 text-base leading-snug">
+                  <p>{row.description}</p>
+                  <p className="flex justify-between gap-2 text-gray-700">
+                    <span>
+                      {row.count} шт.{row.labels.length > 0 && ` · ${row.labels.join(", ")}`}
+                    </span>
+                    {spec.hasPrices && (
+                      <span className="font-semibold whitespace-nowrap text-gray-950 tabular-nums">
+                        {money(row.min * row.count)}–{money(row.max * row.count)} ₽
+                      </span>
+                    )}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ))}
+          <div className="border-b border-gray-200 pb-1 text-base leading-snug">
+            <p>{spec.enclosureRow.description}</p>
+            {spec.hasPrices && (
+              <p className="text-right font-semibold tabular-nums">
+                {money(spec.enclosureRow.min)}–{money(spec.enclosureRow.max)} ₽
+              </p>
+            )}
+          </div>
+          {spec.hasPrices && (
+            <p className="flex justify-between gap-2 text-lg font-bold">
+              <span>Итого</span>
+              <span className="tabular-nums">
+                {money(spec.grand.min)}–{money(spec.grand.max)} ₽
+              </span>
+            </p>
+          )}
+        </div>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full border-collapse text-base">
             <thead>
               <tr className="text-left">
@@ -135,6 +175,7 @@ export function SpecSection({ data, devices }: { data: PanelData; devices: Panel
             </tbody>
           </table>
         </div>
+        </>
       )}
       {spec.hasPrices ? (
         <p className="text-sm text-gray-700">

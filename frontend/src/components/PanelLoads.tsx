@@ -31,6 +31,8 @@ export function LoadsSection({ data, devices }: { data: PanelData; devices: Pane
   const { panel, loads, directories } = data
   const [error, setError] = useState("")
   const [editing, setEditing] = useState("")
+  // Форма добавления длинная: открываем её по кнопке (сразу — пока потребителей нет).
+  const [adding, setAdding] = useState(loads.length === 0)
   const total = loads.reduce((sum, load) => sum + num(load.power_kw), 0)
   const byId = new Map(devices.map((device) => [device.id, device]))
   const feeders = devices.filter(canFeed)
@@ -80,8 +82,8 @@ export function LoadsSection({ data, devices }: { data: PanelData; devices: Pane
                 }}
               />
             ) : (
-              <div key={load.id} className="flex flex-wrap items-center gap-2 border-2 border-gray-300 bg-white p-2">
-                <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => setEditing(load.id)}>
+              <div key={load.id} className="space-y-2 border-2 border-gray-300 bg-white p-2 sm:flex sm:items-center sm:gap-2 sm:space-y-0">
+                <button type="button" className="block w-full min-w-0 cursor-pointer text-left sm:flex-1" onClick={() => setEditing(load.id)}>
                   <span className="block leading-snug font-semibold break-words">
                     {load.name}
                     {load.wet && <Badge className="bg-blue-700 text-white">влажная зона</Badge>}
@@ -96,8 +98,9 @@ export function LoadsSection({ data, devices }: { data: PanelData; devices: Pane
                     {num(load.phases) === 3 && " · 3 фазы"}
                   </span>
                 </button>
+                <div className="flex gap-2 sm:contents">
                 <select
-                  className="field min-h-12 w-auto max-w-52 text-base"
+                  className="field min-h-12 min-w-0 flex-1 text-base sm:w-56 sm:flex-none"
                   aria-label={`Автомат для ${load.name}`}
                   value={load.device && byId.has(load.device) ? load.device : ""}
                   onChange={(event) => void run(() => updateLoads(panel, `${load.name}: автомат`, [{ load, fields: { device: event.target.value } }]))}
@@ -119,6 +122,7 @@ export function LoadsSection({ data, devices }: { data: PanelData; devices: Pane
                 >
                   <CloseIcon />
                 </button>
+                </div>
               </div>
             ),
           )}
@@ -131,12 +135,19 @@ export function LoadsSection({ data, devices }: { data: PanelData; devices: Pane
         </p>
       )}
 
-      <LoadForm
-        data={data}
-        submitLabel="Добавить потребителя"
-        keepOpen
-        onSubmit={(fields) => createLoad(panel, loads, fields)}
-      />
+      {adding ? (
+        <LoadForm
+          data={data}
+          submitLabel="Добавить потребителя"
+          keepOpen
+          onCancel={loads.length > 0 ? () => setAdding(false) : undefined}
+          onSubmit={(fields) => createLoad(panel, loads, fields)}
+        />
+      ) : (
+        <button type="button" className="btn btn-primary w-full" onClick={() => setAdding(true)}>
+          Добавить потребителя
+        </button>
+      )}
     </section>
   )
 }
@@ -359,7 +370,7 @@ function LoadForm({
       <div className="flex gap-2">
         {onCancel && (
           <button type="button" className="btn" onClick={onCancel}>
-            Отмена
+            {keepOpen ? "Готово" : "Отмена"}
           </button>
         )}
         <button type="submit" className="btn btn-primary min-w-0 flex-1 px-2" disabled={saving}>
@@ -411,8 +422,15 @@ export function AutoBuildSection({ data, onBuilt }: { data: PanelData; onBuilt: 
     <section className="panel space-y-4">
       <h2 className="panel-title">Собрать щит автоматически</h2>
 
-      <fieldset className="space-y-1">
-        <legend className="mb-1 font-bold">Вводные устройства</legend>
+      <details className="group border-2 border-gray-200 px-3" open={!devices.length}>
+        <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-2 py-2">
+          <span className="min-w-0">
+            <span className="block font-bold">Вводные устройства</span>
+            <span className="block truncate text-sm text-gray-700">{inputSummary(options, three)}</span>
+          </span>
+          <span className="shrink-0 text-xl group-open:rotate-180">⌄</span>
+        </summary>
+      <fieldset className="space-y-1 pb-3">
         <div className="grid gap-x-6 sm:grid-cols-2">
           {toggle("loadSwitch", "Выключатель нагрузки", "перед вводом")}
           <label className="block py-1">
@@ -462,9 +480,21 @@ export function AutoBuildSection({ data, onBuilt }: { data: PanelData; onBuilt: 
           {toggle("dinSocket", "Розетка на DIN-рейку")}
         </div>
       </fieldset>
+      </details>
 
-      <fieldset className="space-y-2">
-        <legend className="mb-1 font-bold">Группировка линий: сколько автоматов</legend>
+      <details className="group border-2 border-gray-200 px-3" open={!devices.length}>
+        <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-2 py-2">
+          <span className="min-w-0">
+            <span className="block font-bold">Группировка линий</span>
+            <span className="block truncate text-sm text-gray-700">
+              {(Object.keys(GROUP_LABELS) as GroupCategory[])
+                .map((category) => `${GROUP_LABELS[category].toLowerCase()}: ${GROUPING_OPTIONS.find((option) => option.value === options.grouping[category])?.title}`)
+                .join(", ")}
+            </span>
+          </span>
+          <span className="shrink-0 text-xl group-open:rotate-180">⌄</span>
+        </summary>
+      <fieldset className="space-y-2 pb-3">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {(Object.keys(GROUP_LABELS) as GroupCategory[]).map((category) => (
             <label key={category} className="block">
@@ -494,6 +524,7 @@ export function AutoBuildSection({ data, onBuilt }: { data: PanelData; onBuilt: 
           </div>
         )}
       </fieldset>
+      </details>
 
       <fieldset className="space-y-2">
         <legend className="mb-1 font-bold">Шаблон расчёта</legend>
@@ -778,4 +809,23 @@ export function RcdGroup({ data, device }: { data: PanelData; device: PanelDevic
       )}
     </div>
   )
+}
+
+// Коротко, что включено во вводных устройствах: видно в свёрнутом блоке.
+function inputSummary(options: PanelOptions, three: boolean): string {
+  const parts = [
+    options.loadSwitch && "выключатель нагрузки",
+    options.ats && "РП",
+    options.meter && "счётчик",
+    options.inputBreaker && `ввод ${three ? options.inputPoles : "2P"}`,
+    options.relay && "реле напряжения",
+    options.spd && "УЗИП",
+    options.fireRcd && "УЗО 300 мА",
+    options.afdd && "УЗДП",
+    options.contactor && "контактор",
+    options.essential && "неотключаемая группа",
+    options.crossblock && "кросс-модуль",
+    options.dinSocket && "розетка на DIN",
+  ].filter(Boolean)
+  return parts.length ? parts.join(", ") : "ничего не выбрано"
 }

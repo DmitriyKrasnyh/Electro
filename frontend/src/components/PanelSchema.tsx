@@ -21,13 +21,14 @@ interface Node {
 }
 
 interface PanelSchemaProps {
+  scale?: number
   panel: Panel
   devices: PanelDevice[]
   cableLines: CableLine[]
   directories: Directories
 }
 
-export function PanelSchema({ panel, devices, cableLines, directories }: PanelSchemaProps) {
+export function PanelSchema({ panel, devices, cableLines, directories, scale = 1 }: PanelSchemaProps) {
   const visible = devices.filter((device) => device.kind !== "blank")
   const ids = new Set(visible.map((device) => device.id))
   const lines = new Map(cableLines.map((line) => [line.id, line]))
@@ -70,8 +71,8 @@ export function PanelSchema({ panel, devices, cableLines, directories }: PanelSc
 
   return (
     <svg
-      width={width}
-      height={height}
+      width={Math.round(width * scale)}
+      height={Math.round(height * scale)}
       viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label={`Однолинейная схема щита ${panel.name}`}

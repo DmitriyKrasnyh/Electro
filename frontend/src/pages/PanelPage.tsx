@@ -1,10 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { Link, useParams, useSearchParams } from "react-router"
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from "../components/icons"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { PanelDrawing, PHASE_COLORS, type PhaseFilter } from "../components/PanelDrawing"
 import { RAIL_WIDTHS } from "../lib/panelOptions"
+import { ZoomBar } from "../components/ZoomBar"
+import { useDrawingScale } from "../hooks/useDrawingScale"
 import { LinesList, PhaseTable } from "../components/PanelTables"
 import { InfoSection, SnapshotsSection, SpecSection } from "../components/PanelSpec"
 import { AutoBuildSection, CheckSection, DeviceLoads, LoadsSection, RcdGroup } from "../components/PanelLoads"
@@ -63,7 +65,14 @@ export default function PanelPage() {
   const [params, setParams] = useSearchParams()
   const [message, setMessage] = useState("")
   const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>("")
+  const zoom = useDrawingScale()
   const selectedId = params.get("device") ?? ""
+
+  // На телефоне карточка аппарата ниже рисунка: после нажатия сразу показываем её.
+  useEffect(() => {
+    if (!selectedId || window.innerWidth >= 1024) return
+    requestAnimationFrame(() => document.getElementById("device-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }))
+  }, [selectedId])
 
   function select(deviceId: string) {
     setParams(deviceId && deviceId !== selectedId ? { device: deviceId } : {}, { replace: true })
@@ -125,12 +134,18 @@ export default function PanelPage() {
 
         <section className="panel space-y-3">
           <h2 className="panel-title">Щит</h2>
-          <p className="text-base text-gray-700">
-            Нажмите на аппарат, чтобы изменить его или назначить кабель. Мышью аппарат можно перетащить. Провода к
-            аппаратам рисуются сами по полю «Питается от». Справа — отходящие кабели:
-            <span className="font-semibold text-green-800"> зелёный</span> проведён, <span className="font-semibold text-gray-600">серый пунктир</span> ещё нет,
-            <span className="font-semibold text-red-700"> красный</span> кабель не назначен.
-          </p>
+          <details className="text-base text-gray-700">
+            <summary className="cursor-pointer font-semibold text-gray-950">Как читать рисунок</summary>
+            <p className="mt-1">
+              Нажмите на аппарат, чтобы изменить его или назначить кабель. На компьютере аппарат можно перетащить мышью, на
+              телефоне — стрелками в карточке. Провода к аппаратам рисуются сами по полю «Питается от». Справа — отходящие
+              кабели: <span className="font-semibold text-green-800">зелёный</span> проведён,{" "}
+              <span className="font-semibold text-gray-600">серый пунктир</span> ещё нет, <span className="font-semibold text-red-700">красный</span> кабель не
+              назначен. Рисунок можно увеличить кнопками или двумя пальцами.
+            </p>
+          </details>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+          <ZoomBar {...zoom} />
           {num(panel.phases) === 3 && (
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Показать фазу">
               <span className="text-base font-semibold">Фаза:</span>
@@ -148,6 +163,7 @@ export default function PanelPage() {
               ))}
             </div>
           )}
+          </div>
           <div className="overflow-x-auto border-2 border-gray-200 bg-white">
             <PanelDrawing
               panel={panel}
@@ -157,6 +173,7 @@ export default function PanelPage() {
               directories={data.directories}
               selected={selectedId}
               phaseFilter={phaseFilter}
+              scale={zoom.scale}
               onSelect={select}
               onMove={(deviceId, row, index) => {
                 const device = devices.find((item) => item.id === deviceId)
@@ -227,7 +244,7 @@ export default function PanelPage() {
         <section className="panel space-y-3">
           <h2 className="panel-title">Однолинейная схема</h2>
           <div className="overflow-x-auto border-2 border-gray-200 bg-white p-2">
-            <PanelSchema panel={panel} devices={loaded} cableLines={data.cableLines} directories={data.directories} />
+            <PanelSchema panel={panel} devices={loaded} cableLines={data.cableLines} directories={data.directories} scale={zoom.scale} />
           </div>
           <p className="text-base text-gray-700">Схема строится по полю «Питается от» у каждого аппарата.</p>
         </section>
@@ -380,14 +397,23 @@ function DeviceEditor({ data, device, onClose }: { data: PanelData; device: Pane
   const showProtection = t.protective || device.kind === "switch" || device.kind === "contactor" || device.kind === "custom"
 
   return (
-    <section id="device-editor" className="panel scroll-mt-24 space-y-4 border-gray-950">
-      <div className="flex items-center justify-between gap-2">
+    <section id="device-editor" className="panel scroll-mt-36 space-y-4 border-gray-950">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold">
           {device.label || t.title} <span className="font-semibold text-gray-700">· {t.title}</span>
         </h2>
-        <button type="button" className="btn shrink-0 px-3" onClick={onClose}>
-          Закрыть
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            className="btn px-3 lg:hidden"
+            onClick={() => document.querySelector('svg[role="img"]')?.scrollIntoView({ behavior: "smooth", block: "center" })}
+          >
+            К рисунку
+          </button>
+          <button type="button" className="btn px-3" onClick={onClose}>
+            Закрыть
+          </button>
+        </div>
       </div>
 
       {/* Перестановка на рейках */}

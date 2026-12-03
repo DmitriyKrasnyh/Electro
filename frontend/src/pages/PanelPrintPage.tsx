@@ -64,6 +64,8 @@ export default function PanelPrintPage() {
             return (
               <div key={row}>
                 <p className="text-sm text-gray-700">Ряд {row + 1}</p>
+                {/* На экране телефона полоса шире экрана — прокручивается; при печати печатается целиком. */}
+                <div className="overflow-x-auto print:overflow-visible">
                 <div className="flex border border-gray-950" style={{ width: `${num(panel.rail_modules) * MODULE_MM}mm` }}>
                   {inRow.map((device) => (
                     <div
@@ -82,6 +84,7 @@ export default function PanelPrintPage() {
                     </div>
                   ))}
                 </div>
+                </div>
               </div>
             )
           })}
@@ -95,7 +98,8 @@ export default function PanelPrintPage() {
               .join(" · ")}{" "}
             · {formatDate(new Date().toISOString())}
           </p>
-          <table className="w-full border-collapse text-sm">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-xl border-collapse text-sm">
             <thead>
               <tr>
                 {["Обозн.", "Назначение", "Аппарат", "Фаза", "Кабель"].map((head) => (
@@ -131,6 +135,7 @@ export default function PanelPrintPage() {
                 })}
             </tbody>
           </table>
+          </div>
         </section>
 
         <section className="print-break space-y-2">
