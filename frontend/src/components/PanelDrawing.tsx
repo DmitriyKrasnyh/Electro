@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import type { Directories } from "../lib/data"
 import { nameById } from "../lib/format"
-import { deviceShortText, devicesInRow, effectivePhase, loadCurrent, loadsOf, num, template } from "../lib/panelCalc"
+import { deviceShortText, devicesInRow, effectivePhase, loadCurrent, loadFactor, loadsOf, num, panelVoltage, template } from "../lib/panelCalc"
 import type { CableLine, Panel, PanelDevice, PanelLoad, Phase } from "../types"
 
 // Рисунок щита: корпус, DIN-рейки с аппаратами, соединения и отходящие кабели.
@@ -74,6 +74,7 @@ export function PanelDrawing({
   const rows = Math.max(num(panel.rail_rows), 1, ...devices.map((device) => num(device.rail_row) + 1))
   const railModules = Math.max(num(panel.rail_modules), 4)
   const lines = new Map(cableLines.map((line) => [line.id, line]))
+  const factor = loadFactor(panel)
   const byId = new Map(devices.map((device) => [device.id, device]))
   const parents = [...new Set(devices.map((device) => device.parent).filter((id) => id && byId.has(id)))]
   const hasChildren = new Set(parents)
@@ -110,8 +111,10 @@ export function PanelDrawing({
       ({ device }) => device.cable_line || (template(device.kind).protective && device.parent && !hasChildren.has(device.id)),
     )
     const combParents = parents.filter((id) => placed.some(({ device }) => device.parent === id))
+    // Шина нуля под УЗО, от которого питаются автоматы.
+    const nBuses = placed.filter(({ device }) => device.kind === "rcd" && hasChildren.has(device.id))
     const exitParents = parents.filter((id) => placed.some(({ device }) => device.id === id))
-    return { row, placed, outgoing, combParents, exitParents, used: x }
+    return { row, placed, outgoing, combParents, exitParents, nBuses, used: x }
   })
 
   let y = 28
@@ -120,10 +123,11 @@ export function PanelDrawing({
     const combH = row.combParents.length * LANE + 8
     const deviceTop = top + LABEL_H + combH
     const channelTop = deviceTop + DEVICE_H
-    const exitH = row.exitParents.length * LANE + 6
+    const nH = row.nBuses.length > 0 ? 14 : 0
+    const exitH = nH + row.exitParents.length * LANE + 6
     const channelH = exitH + Math.max(14, row.outgoing.length * TRACK + 10)
     y = channelTop + channelH
-    return { ...row, top, deviceTop, channelTop, exitH }
+    return { ...row, top, deviceTop, channelTop, exitH, nH }
   })
   const enclosureH = y + 8
   const width = enclosureW + LABEL_W
@@ -201,6 +205,12 @@ export function PanelDrawing({
       onPointerUp={handlePointerUp}
       onPointerCancel={() => setDrag(null)}
     >
+      <defs>
+        <pattern id="free-space" width={8} height={8} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width={8} height={8} fill="#eef2ff" />
+          <line x1={0} y1={0} x2={0} y2={8} stroke="#c7d2fe" strokeWidth={3} />
+        </pattern>
+      </defs>
       <rect x={1} y={1} width={enclosureW - 2} height={enclosureH - 2} fill="#f9fafb" stroke="#111827" strokeWidth={3} />
       <text x={padLeft} y={18} fontSize={13} fontWeight={700} fill="#111827">
         {panel.name}
@@ -216,17 +226,30 @@ export function PanelDrawing({
               {used > railModules ? ` — не помещается: ${used} из ${railModules} мод.` : ` · ${used} из ${railModules} мод.`}
             </text>
             <rect x={padLeft - 6} y={railY - 9} width={innerW + 12} height={18} fill="#d1d5db" stroke="#9ca3af" />
-            {Array.from({ length: Math.max(0, railModules - Math.ceil(used)) }, (_, i) => (
-              <rect
-                key={i}
-                x={padLeft + (Math.ceil(used) + i) * M + 3}
-                y={deviceTop + 8}
-                width={M - 6}
-                height={DEVICE_H - 16}
-                fill="#e0e7ff"
-                opacity={0.45}
-              />
-            ))}
+            {railModules - Math.ceil(used) > 0 && (
+              // Свободное место на рейке: сколько модулей ещё помещается.
+              <g>
+                <rect
+                  x={padLeft + Math.ceil(used) * M + 3}
+                  y={deviceTop + 8}
+                  width={(railModules - Math.ceil(used)) * M - 6}
+                  height={DEVICE_H - 16}
+                  fill="url(#free-space)"
+                  stroke="#a5b4fc"
+                  strokeDasharray="4 3"
+                />
+                <text
+                  x={padLeft + ((Math.ceil(used) + railModules) / 2) * M}
+                  y={deviceTop + DEVICE_H / 2 + 5}
+                  fontSize={13}
+                  fontWeight={700}
+                  textAnchor="middle"
+                  fill="#4338ca"
+                >
+                  {railModules - Math.ceil(used)} DIN
+                </text>
+              </g>
+            )}
           </g>
         )
       })}
@@ -237,7 +260,7 @@ export function PanelDrawing({
         const from = xOf.get(parentId)
         if (!from) return null
         const parentRow = geom[from.row]
-        const exitY = parentRow.channelTop + 4 + parentRow.exitParents.indexOf(parentId) * LANE
+        const exitY = parentRow.channelTop + parentRow.nH + 4 + parentRow.exitParents.indexOf(parentId) * LANE
         const px = from.left + from.width / 2
         const rx = riserX(k)
         const color = colorOf(parent)
@@ -293,7 +316,7 @@ export function PanelDrawing({
             [device.label, device.name, deviceShortText(device)].filter(Boolean).join(" · "),
             ...attached.map((load) => `• ${load.name}, ${num(load.power_kw).toLocaleString("ru-RU")} кВт${load.room ? `, ${nameById(directories.rooms, load.room)}` : ""}`),
           ].join("\n")
-          const current = loadCurrent(num(device.power_kw), num(device.load_phases))
+          const current = loadCurrent(num(device.power_kw), num(device.load_phases), panelVoltage(panel)) * factor
           const overloaded = num(device.rating) > 0 && current > num(device.rating) && (device.kind === "breaker" || device.kind === "rcbo")
           const isDragged = drag?.moving && drag.id === device.id
           return (
@@ -359,6 +382,28 @@ export function PanelDrawing({
         }),
       )}
 
+      {/* Шина нуля под УЗО: по зажиму на каждый автомат группы */}
+      {geom.map(({ row, nBuses, channelTop }) =>
+        nBuses.map(({ device, x, width: w }) => {
+          const left = padLeft + x * M
+          const count = Math.min(6, devices.filter((other) => other.parent === device.id).length)
+          const barW = Math.max(w * M - 10, count * 9 + 8)
+          const y = channelTop + 7
+          return (
+            <g key={`n-${row}-${device.id}`} opacity={dimmed(device) ? 0.2 : 1}>
+              <line x1={left + w * M - 8} y1={channelTop} x2={left + w * M - 8} y2={y} stroke="#1d4ed8" strokeWidth={2} />
+              <rect x={left + 4} y={y - 4} width={barW} height={8} rx={4} fill="#dbeafe" stroke="#1d4ed8" strokeWidth={1.5} />
+              {Array.from({ length: count }, (_, i) => (
+                <circle key={i} cx={left + 10 + i * 9} cy={y} r={2.6} fill="#fff" stroke="#1d4ed8" strokeWidth={1.2} />
+              ))}
+              <text x={left + barW + 7} y={y + 4} fontSize={10} fontWeight={700} fill="#1d4ed8">
+                N
+              </text>
+            </g>
+          )
+        }),
+      )}
+
       {/* Отходящие кабели */}
       {geom.map(({ row, outgoing, channelTop, exitH }) =>
         outgoing.map(({ device, x, width: w }, index) => {
@@ -393,6 +438,13 @@ export function PanelDrawing({
               />
               {/* Клемма линии */}
               <circle cx={fromX} cy={channelTop + 3} r={4} fill="#fff" stroke={color} strokeWidth={2} />
+              {/* Заземление линии (PE) */}
+              <g stroke="#15803d" strokeWidth={1.5}>
+                <line x1={fromX + 7} y1={channelTop + 2} x2={fromX + 7} y2={channelTop + 7} />
+                <line x1={fromX + 3} y1={channelTop + 7} x2={fromX + 11} y2={channelTop + 7} />
+                <line x1={fromX + 4.5} y1={channelTop + 9.5} x2={fromX + 9.5} y2={channelTop + 9.5} />
+                <line x1={fromX + 6} y1={channelTop + 12} x2={fromX + 8} y2={channelTop + 12} />
+              </g>
               <text x={enclosureW + 14} y={trackY + 4} fontSize={12} fill={color} fontWeight={device.id === selected ? 700 : 400}>
                 {text.length > 54 ? `${text.slice(0, 53)}…` : text}
               </text>

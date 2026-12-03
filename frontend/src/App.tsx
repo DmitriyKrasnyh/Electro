@@ -14,6 +14,8 @@ import PanelPage from "./pages/PanelPage"
 import PanelPrintPage from "./pages/PanelPrintPage"
 import PanelsPage from "./pages/PanelsPage"
 import PasswordPage from "./pages/PasswordPage"
+import PricesPage from "./pages/PricesPage"
+import SnapshotPage from "./pages/SnapshotPage"
 import PlanPage from "./pages/PlanPage"
 import PlansPage from "./pages/PlansPage"
 import RoomPage from "./pages/RoomPage"
@@ -72,6 +74,8 @@ export default function App() {
           <Route path="/panels" element={<PanelsPage />} />
           <Route path="/panels/:id" element={<PanelPage />} />
           <Route path="/panels/:id/print" element={<PanelPrintPage />} />
+          <Route path="/panels/prices" element={<PricesPage />} />
+          <Route path="/panels/:id/snapshots/:snapshotId" element={<SnapshotPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

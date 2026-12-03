@@ -3,6 +3,8 @@ import {
   PHASES,
   leakage,
   loadCurrent,
+  loadFactor,
+  panelVoltage,
   maxRatingForSection,
   num,
   phaseLoads,
@@ -28,16 +30,17 @@ export function checkPanel(panel: Panel, devices: PanelDevice[], loads: PanelLoa
   const issues: Issue[] = []
   const lines = new Map(cableLines.map((line) => [line.id, line]))
   const name = (device: PanelDevice) => device.label || template(device.kind).title
+  const factor = loadFactor(panel)
 
   for (const device of devices) {
     const rating = num(device.rating)
     const power = num(device.power_kw)
-    const current = loadCurrent(power, num(device.load_phases))
+    const current = loadCurrent(power, num(device.load_phases), panelVoltage(panel)) * factor
     const isBreaker = device.kind === "breaker" || device.kind === "rcbo"
 
     // Автомат перегружен потребителями.
     if (isBreaker && rating > 0 && current > rating) {
-      issues.push({ level: "error", deviceId: device.id, text: `${name(device)}: нагрузка ${current.toFixed(1).replace(".", ",")} А больше номинала ${rating} А.` })
+      issues.push({ level: "error", deviceId: device.id, text: `${name(device)}: расчётный ток ${current.toFixed(1).replace(".", ",")} А${factor < 1 ? " (нагрузка вполовину по шаблону)" : ""} больше номинала ${rating} А.` })
     }
     // Трёхфазная нагрузка на однополюсном автомате.
     if (isBreaker && num(device.load_phases) === 3 && num(device.poles) < 3) {
@@ -56,7 +59,7 @@ export function checkPanel(panel: Panel, devices: PanelDevice[], loads: PanelLoa
 
     // УЗО: номинал и утечка.
     if ((device.kind === "rcd" || device.kind === "rcbo") && num(device.leak_ma) > 0) {
-      const leak = leakage(device, devices, loads)
+      const leak = leakage(device, devices, loads, factor)
       // Правило трети уставки нужно, чтобы не собирать под одним УЗО слишком много линий.
       // Одна линия под своим УЗО — обычная практика (плита, стиральная), её не отмечаем,
       // пока утечка не дошла до самой уставки.
@@ -86,10 +89,10 @@ export function checkPanel(panel: Panel, devices: PanelDevice[], loads: PanelLoa
     if (isBreaker && power > 0) {
       const attached = loads.filter((load) => load.device === device.id)
       const rcd = rcdOf(device, devices)
-      const needs30 = device.load_kind === "sockets" || attached.some((load) => catalogItem(load.kind).protection === "rcd30")
-      const wet = attached.some((load) => load.wet)
+      const needs30 = device.load_kind === "sockets" || attached.some((load) => (catalogItem(load.kind).leak > 0 && catalogItem(load.kind).loadKind !== "lighting") || load.own_rcd)
+      const wet = attached.some((load) => load.wet || num(load.leak_ma) === 10)
       if ((needs30 || wet) && !rcd) {
-        issues.push({ level: "error", deviceId: device.id, text: `${name(device)}: ${wet ? "влажная зона" : "розетки"} без защиты от утечки. Нужно УЗО или дифавтомат.` })
+        issues.push({ level: "error", deviceId: device.id, text: `${name(device)}: ${wet ? "влажная зона" : device.load_kind === "sockets" ? "розетки" : "нагрузка"} без защиты от утечки. Нужно УЗО или дифавтомат.` })
       } else if (wet && rcd && num(rcd.leak_ma) > 10) {
         issues.push({ level: "warning", deviceId: device.id, text: `${name(device)}: влажная зона, а защита ${num(rcd.leak_ma)} мА. Лучше 10 мА.` })
       }
@@ -126,6 +129,12 @@ export function checkPanel(panel: Panel, devices: PanelDevice[], loads: PanelLoa
   const need = suggestInput(panel, devices).rating
   if (input && num(input.rating) && num(input.rating) < need) {
     issues.push({ level: "warning", deviceId: input.id, text: `Вводной ${name(input)} ${num(input.rating)} А: по нагрузке нужно не меньше ${need} А.` })
+  }
+
+  // Заданный номинал ввода меньше расчётного тока.
+  const current = Math.max(...PHASES.map((phase) => phaseLoads(panel, devices)[phase])) * num(panel.demand_factor || 0.8)
+  if (num(panel.input_rating) && current > num(panel.input_rating)) {
+    issues.push({ level: "error", text: `Расчётный ток ${current.toFixed(1).replace(".", ",")} А больше номинала ввода ${num(panel.input_rating)} А из настроек щита.` })
   }
 
   // Потребители без автомата.

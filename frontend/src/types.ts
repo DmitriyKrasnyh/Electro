@@ -176,6 +176,9 @@ export interface Panel extends BaseRecord {
   demand_factor: number
   comment: string
   created_by: string
+  voltage?: number // 220 или 230
+  input_rating?: number // номинал ввода для расчётов, А
+  options?: Record<string, unknown> | null // см. lib/panelOptions.ts
 }
 
 export type DeviceKind =
@@ -231,6 +234,27 @@ export interface PanelLoad extends BaseRecord {
   phases: number
   wet: boolean
   length_m: number
+  sort: number
+  own_rcd?: boolean // линия на отдельном УЗО
+  rating?: number // свой номинал автомата
+  leak_ma?: number // своя уставка, мА
+  essential?: boolean // неотключаемая группа
+  contactor?: boolean // через контактор (мастер-выключатель)
+}
+
+// Снимок щита: сохранённый вариант, к которому можно вернуться.
+export interface PanelSnapshot extends BaseRecord {
+  panel: string
+  name: string
+  data: { panel: Partial<Panel>; devices: PanelDevice[]; loads: PanelLoad[] } | null
+  created_by: string
+}
+
+// Ориентировочная цена категории аппаратов для спецификации.
+export interface PriceItem extends BaseRecord {
+  title: string
+  price_min: number
+  price_max: number
   sort: number
 }
 

@@ -50,6 +50,9 @@ export default function PanelsPage() {
               })}
             </section>
             <NewPanelForm objectId={data.object.id} directories={data.directories} />
+            <Link to="/panels/prices" className="btn w-full">
+              Цены для спецификации
+            </Link>
           </>
         )}
       </main>

@@ -6,6 +6,8 @@ import type {
   Panel,
   PanelDevice,
   PanelLoad,
+  PanelSnapshot,
+  PriceItem,
   Photo,
   ProjectDocument,
   ProjectObject,
@@ -99,6 +101,8 @@ class AppDatabase extends Dexie {
   panels!: Table<Panel, string>
   panel_devices!: Table<PanelDevice, string>
   panel_loads!: Table<PanelLoad, string>
+  panel_snapshots!: Table<PanelSnapshot, string>
+  price_list!: Table<PriceItem, string>
   outbox!: Table<OutboxItem, number>
   meta!: Table<{ key: string; value: string }, string>
 
@@ -144,6 +148,11 @@ class AppDatabase extends Dexie {
     this.version(6).stores({
       panel_loads: "id, panel",
     })
+    // Снимки щитов и цены для спецификации.
+    this.version(7).stores({
+      panel_snapshots: "id, panel",
+      price_list: "id",
+    })
   }
 }
 
@@ -168,6 +177,8 @@ export const SYNCED_COLLECTIONS = [
   "panels",
   "panel_devices",
   "panel_loads",
+  "panel_snapshots",
+  "price_list",
 ]
 
 // Стирает с устройства все данные. Вызывается при выходе из приложения.

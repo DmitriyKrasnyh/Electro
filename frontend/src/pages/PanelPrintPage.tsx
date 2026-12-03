@@ -3,6 +3,7 @@ import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { PanelDrawing } from "../components/PanelDrawing"
 import { PanelSchema } from "../components/PanelSchema"
+import { LinesList, PhaseTable } from "../components/PanelTables"
 import { useLoad } from "../hooks/useLoad"
 import { formatDate, nameById } from "../lib/format"
 import { deviceDescription, devicesInRow, effectivePhase, loadsOf, num, template, withLoads } from "../lib/panelCalc"
@@ -130,6 +131,12 @@ export default function PanelPrintPage() {
                 })}
             </tbody>
           </table>
+        </section>
+
+        <section className="print-break space-y-2">
+          <h2 className="text-xl font-bold">{panel.name}. Отходящие линии</h2>
+          <LinesList panel={panel} devices={devices} loads={loads} cableLines={cableLines} directories={directories} />
+          <PhaseTable panel={panel} devices={devices} />
         </section>
 
         <section className="print-break space-y-2">

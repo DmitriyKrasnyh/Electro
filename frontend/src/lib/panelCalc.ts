@@ -1,4 +1,5 @@
 import { catalogItem } from "./loadCatalog"
+import { panelOptions, template as calcTemplate } from "./panelOptions"
 import type { DeviceKind, LoadKind, Panel, PanelDevice, PanelLoad, Phase } from "../types"
 
 // Расчёты для редактора щита. Это помощник, а не проект: любое значение можно поменять
@@ -91,10 +92,14 @@ export const CABLE_SECTIONS = CABLE_FOR_RATING.map((row) => row.section)
 const MIN_RATING: Record<LoadKind, number> = { lighting: 10, sockets: 16, power: 10, other: 6 }
 
 // Ток нагрузки, А.
-export function loadCurrent(powerKw: number, phases: number): number {
+// voltage — фазное напряжение сети щита: 230 (230/400 В) или 220 (220/380 В).
+export function loadCurrent(powerKw: number, phases: number, voltage = 230): number {
   if (powerKw <= 0) return 0
-  return phases === 3 ? (powerKw * 1000) / (Math.sqrt(3) * 400 * COS_PHI) : (powerKw * 1000) / (230 * COS_PHI)
+  const line = voltage === 220 ? 380 : 400
+  return phases === 3 ? (powerKw * 1000) / (Math.sqrt(3) * line * COS_PHI) : (powerKw * 1000) / (voltage * COS_PHI)
 }
+
+export const panelVoltage = (panel: Pick<Panel, "voltage">) => (num(panel.voltage) === 220 ? 220 : 230)
 
 export function nextRating(current: number, minimum = 6): number {
   return BREAKER_RATINGS.find((rating) => rating >= current && rating >= minimum) ?? BREAKER_RATINGS[BREAKER_RATINGS.length - 1]
@@ -181,11 +186,11 @@ export function phaseLoads(panel: Panel, devices: PanelDevice[]): Record<Phase, 
     const power = num(device.power_kw)
     if (power <= 0) continue
     if (num(device.load_phases) === 3) {
-      const current = loadCurrent(power, 3)
+      const current = loadCurrent(power, 3, panelVoltage(panel))
       PHASES.forEach((phase) => (loads[phase] += current))
     } else {
       const phase = num(panel.phases) === 1 ? "L1" : device.phase || effectivePhase(device, devices) || "L1"
-      loads[phase] += loadCurrent(power, 1)
+      loads[phase] += loadCurrent(power, 1, panelVoltage(panel))
     }
   }
   return loads
@@ -240,6 +245,11 @@ export function suggestInput(panel: Panel, devices: PanelDevice[]): { current: n
   )
   const step = BREAKER_RATINGS.find((rating) => rating > biggestGroup) ?? biggestGroup
   return { current, rating: nextRating(Math.max(current, biggestGroup ? step : 0)) }
+}
+
+// Номинал ввода для расчётов: заданный в настройках щита или подобранный по нагрузке.
+export function inputLimit(panel: Panel, devices: PanelDevice[]): number {
+  return num(panel.input_rating) || suggestInput(panel, devices).rating
 }
 
 // --- Раскладка по рядам ---
@@ -379,12 +389,13 @@ export function rcdOf(device: PanelDevice, devices: PanelDevice[]): PanelDevice 
 // Естественная утечка за УЗО, мА: по ПУЭ 7.1.83 — 0,4 мА на 1 А тока нагрузки
 // и 10 мкА на 1 м фазного провода, плюс утечка самих приборов из каталога.
 // devices — уже с подставленной нагрузкой (withLoads).
-export function leakage(rcd: PanelDevice, devices: PanelDevice[], loads: PanelLoad[]): number {
+// factor — доля нагрузки по шаблону расчёта, как при автосборке.
+export function leakage(rcd: PanelDevice, devices: PanelDevice[], loads: PanelLoad[], factor = 1): number {
   const below = rcd.kind === "rcbo" ? new Set([rcd.id]) : descendants(rcd.id, devices)
   let total = 0
   for (const device of devices) {
     if (!below.has(device.id) || num(device.power_kw) <= 0) continue
-    total += 0.4 * loadCurrent(num(device.power_kw), num(device.load_phases)) + 0.01 * num(device.length_m)
+    total += 0.4 * loadCurrent(num(device.power_kw), num(device.load_phases)) * factor + 0.01 * num(device.length_m)
     total += loadsOf(device.id, loads).reduce((sum, load) => sum + catalogItem(load.kind).leakPerLoad, 0)
   }
   return total
@@ -398,4 +409,41 @@ export function sectionFromCores(cores: string): number {
 
 export function maxRatingForSection(section: number): number {
   return CABLE_FOR_RATING.find((row) => row.section === section)?.maxRating ?? 0
+}
+
+// Категория цены для спецификации (ключ в таблице price_list). null — аппарат не покупается (заглушка).
+export function priceKey(device: PanelDevice): string | null {
+  const poles = num(device.poles)
+  const text = `${device.name} ${device.model}`.toLowerCase()
+  switch (device.kind) {
+    case "blank":
+      return null
+    case "breaker":
+      return `breaker-${Math.min(4, Math.max(1, poles))}p`
+    case "rcbo":
+      return poles >= 3 ? "rcbo-3p" : "rcbo-1p"
+    case "rcd":
+      return num(device.leak_ma) >= 100 ? "rcd-fire" : poles >= 3 ? "rcd-4p" : "rcd-2p"
+    case "spd":
+      return "spd"
+    case "relay":
+      return text.includes("напряжен") ? (poles >= 3 ? "relay-3" : "relay-1") : "other"
+    case "meter":
+      return poles >= 3 ? "meter-3" : "meter-1"
+    case "contactor":
+      return "contactor"
+    case "switch":
+      return text.includes("реверс") ? "ats" : "switch"
+    case "terminal":
+      return text.includes("кросс") ? "crossblock" : "other"
+    default:
+      if (text.includes("уздп") || text.includes("узис")) return "afdd"
+      if (text.includes("розетка")) return "socket"
+      return "other"
+  }
+}
+
+// Доля мощности, которую берёт расчёт по шаблону щита: 0,5 — средняя нагрузка, 1 — полная.
+export function loadFactor(panel: Pick<Panel, "options">): number {
+  return calcTemplate(panelOptions(panel).template).loadFactor
 }

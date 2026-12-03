@@ -4,6 +4,9 @@ import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from "../components/icons"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { PanelDrawing, PHASE_COLORS, type PhaseFilter } from "../components/PanelDrawing"
+import { RAIL_WIDTHS } from "../lib/panelOptions"
+import { LinesList, PhaseTable } from "../components/PanelTables"
+import { InfoSection, SnapshotsSection, SpecSection } from "../components/PanelSpec"
 import { AutoBuildSection, CheckSection, DeviceLoads, LoadsSection, RcdGroup } from "../components/PanelLoads"
 import { PanelSchema } from "../components/PanelSchema"
 import { useLoad } from "../hooks/useLoad"
@@ -24,7 +27,6 @@ import {
   num,
   phaseLoads,
   rowWidth,
-  specRows,
   suggest,
   suggestEnclosure,
   suggestInput,
@@ -218,6 +220,11 @@ export default function PanelPage() {
         <Summary panel={panel} devices={loaded} />
 
         <section className="panel space-y-3">
+          <h2 className="panel-title">Отходящие линии</h2>
+          <LinesList panel={panel} devices={loaded} loads={data.loads} cableLines={data.cableLines} directories={data.directories} />
+        </section>
+
+        <section className="panel space-y-3">
           <h2 className="panel-title">Однолинейная схема</h2>
           <div className="overflow-x-auto border-2 border-gray-200 bg-white p-2">
             <PanelSchema panel={panel} devices={loaded} cableLines={data.cableLines} directories={data.directories} />
@@ -225,7 +232,9 @@ export default function PanelPage() {
           <p className="text-base text-gray-700">Схема строится по полю «Питается от» у каждого аппарата.</p>
         </section>
 
-        <SpecList data={data} />
+        <SpecSection data={data} devices={loaded} />
+        <InfoSection data={data} devices={loaded} />
+        <SnapshotsSection data={data} />
         <PanelSettings panel={panel} directories={data.directories} />
       </main>
     </>
@@ -848,6 +857,7 @@ function Summary({ panel, devices }: { panel: Panel; devices: PanelDevice[] }) {
         <Row label="Модулей занято" value={`${enclosure.modules}, с запасом 20 % — ${enclosure.withReserve}`} />
         <Row label="Корпус" value={`на ${enclosure.enclosure} модулей`} />
       </dl>
+      <PhaseTable panel={panel} devices={devices} />
       {imbalance > 15 && <p className="text-base text-amber-800">Перекос больше 15 %: нажмите «Распределить по фазам» или поменяйте фазы вручную.</p>}
     </section>
   )
@@ -864,65 +874,6 @@ function Row({ label, value, alert = false }: { label: string; value: string; al
 
 // --- Список аппаратов для закупки ---
 
-function SpecList({ data }: { data: PanelData }) {
-  const rows = specRows(data.devices)
-  const enclosure = suggestEnclosure(data.devices)
-  const [exporting, setExporting] = useState(false)
-  const [error, setError] = useState("")
-
-  async function handleExport() {
-    setExporting(true)
-    setError("")
-    try {
-      const { downloadPanelSpec } = await import("../lib/panelExport")
-      await downloadPanelSpec(data.panel, withLoads(data.devices, data.loads), data.cableLines, data.directories, data.object, data.loads)
-    } catch (exportError) {
-      console.error("Выгрузка щита", exportError)
-      setError(errorMessage(exportError))
-    } finally {
-      setExporting(false)
-    }
-  }
-
-  return (
-    <section className="panel space-y-3">
-      <h2 className="panel-title">Список аппаратов</h2>
-      {rows.length === 0 ? (
-        <p className="text-gray-700">Аппаратов пока нет.</p>
-      ) : (
-        <ul className="space-y-2">
-          {rows.map((row) => (
-            <li key={row.description} className="flex gap-3 border-b border-gray-200 pb-2 text-base leading-snug">
-              <span className="w-10 shrink-0 font-bold tabular-nums">{row.count} шт.</span>
-              <span className="min-w-0 flex-1 break-words">
-                {row.description}
-                {row.labels.length > 0 && <span className="block text-gray-700">{row.labels.join(", ")}</span>}
-              </span>
-            </li>
-          ))}
-          <li className="flex gap-3 text-base leading-snug">
-            <span className="w-10 shrink-0 font-bold">1 шт.</span>
-            <span>Корпус щита на {enclosure.enclosure} модулей, шины N и PE, DIN-рейки</span>
-          </li>
-        </ul>
-      )}
-      {error && (
-        <p role="alert" className="font-semibold text-red-800">
-          {error}
-        </p>
-      )}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <button type="button" className="btn w-full" disabled={exporting || rows.length === 0} onClick={() => void handleExport()}>
-          {exporting ? "Готовим файл…" : "Скачать Excel"}
-        </button>
-        <Link to={`/panels/${data.panel.id}/print`} className="btn w-full">
-          Наклейки и схема для печати
-        </Link>
-      </div>
-    </section>
-  )
-}
-
 // --- Настройки щита ---
 
 function PanelSettings({ panel, directories }: { panel: Panel; directories: Directories }) {
@@ -935,6 +886,8 @@ function PanelSettings({ panel, directories }: { panel: Panel; directories: Dire
   const [modules, setModules] = useState(String(num(panel.rail_modules) || 12))
   const [demand, setDemand] = useState(numText(panel.demand_factor) || "0,8")
   const [comment, setComment] = useState(panel.comment)
+  const [voltage, setVoltage] = useState(num(panel.voltage) === 220 ? 220 : 230)
+  const [inputRating, setInputRating] = useState(numText(panel.input_rating))
   const [error, setError] = useState("")
 
   if (!open) {
@@ -964,6 +917,8 @@ function PanelSettings({ panel, directories }: { panel: Panel; directories: Dire
         rail_modules: width,
         demand_factor: k,
         comment: comment.trim(),
+        voltage,
+        input_rating: parseNumber(inputRating),
       })
       setOpen(false)
     } catch (saveError) {
@@ -1019,10 +974,27 @@ function PanelSettings({ panel, directories }: { panel: Panel; directories: Dire
           <input className="field" inputMode="numeric" value={rows} onChange={(event) => setRows(event.target.value)} />
         </Field>
         <Field label="Модулей в ряду">
-          <input className="field" inputMode="numeric" value={modules} onChange={(event) => setModules(event.target.value)} />
+          <select className="field" value={modules} onChange={(event) => setModules(event.target.value)}>
+            {[...new Set([...RAIL_WIDTHS, Number(modules) || 12])].sort((a, b) => a - b).map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Коэф. спроса">
           <input className="field" inputMode="decimal" value={demand} onChange={(event) => setDemand(event.target.value)} />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Номинал ввода для расчётов, А">
+          <input className="field" inputMode="decimal" placeholder="считать по нагрузке" value={inputRating} onChange={(event) => setInputRating(event.target.value)} />
+        </Field>
+        <Field label="Напряжение">
+          <select className="field" value={voltage} onChange={(event) => setVoltage(Number(event.target.value))}>
+            <option value={230}>230/400 В</option>
+            <option value={220}>220/380 В</option>
+          </select>
         </Field>
       </div>
       <Field label="Комментарий">

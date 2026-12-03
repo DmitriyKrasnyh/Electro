@@ -82,7 +82,7 @@ export function isConnectionProblem(error: unknown): boolean {
 
 // На устройстве пустые поля хранятся пустой строкой: так с ними проще работать экранам.
 // В базе это null. Чек-лист и этапы остаются null: у него «пусто» значит «чек-листа нет».
-const KEEP_NULL = new Set(["checklist", "steps"])
+const KEEP_NULL = new Set(["checklist", "steps", "options", "data"])
 
 // Время сервер отдаёт как 2026-11-08T10:00:00.123456+00:00, а устройство пишет
 // 2026-11-08T10:00:00.123Z. Приводим к одному виду, иначе сравнение строк врёт.
@@ -131,4 +131,6 @@ export const SERVER_TABLES: Record<string, string> = {
   panels: "panels",
   panel_devices: "panel_devices",
   panel_loads: "panel_loads",
+  panel_snapshots: "panel_snapshots",
+  price_list: "price_list",
 }
