@@ -35,7 +35,7 @@ export default function TaskCreatePage() {
   // Система и этаж могут прийти из адреса, если задачу создают из списка системы или с плана.
   const systemParam = params.get("system") ?? ""
   const system = isTaskSystem(systemParam) ? systemParam : ""
-  const floor = params.get("floor") ?? ""
+  const floor = params.get("floor") ?? directories?.rooms.find((item) => item.id === room)?.floor ?? ""
 
   // Точка, которую поставили на плане. Проверяем значения: адрес можно открыть и вручную.
   const x = Number(params.get("x"))
@@ -69,9 +69,16 @@ export default function TaskCreatePage() {
   const hasPlace = Boolean(system || floor || room || after || planPoint)
   const last = hasPlace ? {} : readLast()
   const lastFloorOk = Boolean(last.floor && directories?.floors.some((item) => item.id === last.floor))
-  const lastRoomOk = lastFloorOk && Boolean(directories?.rooms.some((item) => item.id === last.room && item.floor === last.floor))
+  const lastRoomOk =
+    lastFloorOk && Boolean(directories?.rooms.some((item) => item.id === last.room && item.floor === last.floor))
 
-  const backTo = after ? `/tasks/${after.id}` : planPoint ? `/floors/${floor}/plan` : system ? `/systems/${system}` : "/"
+  const backTo = after
+    ? `/tasks/${after.id}`
+    : planPoint
+      ? `/floors/${floor}/plan`
+      : system
+        ? `/systems/${system}`
+        : "/"
 
   return (
     <>
@@ -82,15 +89,16 @@ export default function TaskCreatePage() {
         ) : (
           <>
             {after && <p className="panel font-semibold break-words">Следующая задача после: {after.title}</p>}
-            {planPoint && (
-              <p className="panel font-semibold">Точка на плане: {nameById(directories.floors, floor)}</p>
-            )}
+            {planPoint && <p className="panel font-semibold">Точка на плане: {nameById(directories.floors, floor)}</p>}
             <TaskForm
               initial={
                 hasPlace
                   ? { ...emptyFormValues(system, floor), room }
                   : {
-                      ...emptyFormValues(isTaskSystem(last.system ?? "") ? (last.system as TaskSystem) : "", lastFloorOk ? last.floor! : ""),
+                      ...emptyFormValues(
+                        isTaskSystem(last.system ?? "") ? (last.system as TaskSystem) : "",
+                        lastFloorOk ? last.floor! : "",
+                      ),
                       room: lastRoomOk ? last.room! : "",
                       assignee: directories.users.some((user) => user.id === last.assignee) ? last.assignee! : "",
                     }

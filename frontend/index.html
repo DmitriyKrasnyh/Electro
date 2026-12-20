@@ -2,15 +2,72 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#030712" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <title>Электромонтаж</title>
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem("electro-theme") ||
+          (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light")
+      } catch {}
+    </script>
+    <title>Electro 2.0</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main style="font: 16px system-ui; padding: 24px; max-width: 420px; margin: 12vh auto">
+        <strong>Electro</strong>
+        <p id="boot-message">Открываем приложение…</p>
+        <button hidden id="boot-retry" style="padding: 14px 22px" onclick="location.reload()">Повторить</button>
+      </main>
+    </div>
+    <script>
+      // Обработчик установлен до загрузки основного JS. Не перезапускаем открытые формы.
+      const message = document.getElementById("boot-message")
+      const retry = document.getElementById("boot-retry")
+      function bootProblem(text) {
+        if (!message.isConnected) return
+        message.textContent = text
+        retry.hidden = false
+      }
+      const timer = setTimeout(() => {
+        bootProblem("Приложение загружается дольше обычного. Проверьте связь. Не очищайте данные сайта.")
+      }, 12000)
+      try {
+        localStorage.getItem("electro-auth")
+        window.addEventListener(
+          "error",
+          (event) => {
+            if (!message.isConnected || !(event.target instanceof HTMLScriptElement) || event.target.type !== "module")
+              return
+            clearTimeout(timer)
+            bootProblem("Не загрузились файлы приложения. Проверьте связь и повторите попытку.")
+            function retryOnce() {
+              if (!message.isConnected) return
+              try {
+                if (sessionStorage.getItem("electro-boot-retry")) return
+                sessionStorage.setItem("electro-boot-retry", "1")
+                location.reload()
+              } catch {}
+            }
+            if (navigator.onLine) retryOnce()
+            else window.addEventListener("online", retryOnce, { once: true })
+          },
+          true,
+        )
+      } catch {
+        clearTimeout(timer)
+        bootProblem(
+          "Браузер блокирует хранилище. Разрешите сайту сохранять данные или откройте ссылку в обычной вкладке браузера.",
+        )
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

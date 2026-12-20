@@ -1,3 +1,5 @@
+import { PhoneSheet } from "./PhoneSheet"
+import { isCrewMember } from "../lib/auth"
 import { useState, type FormEvent } from "react"
 import { Link } from "react-router"
 import type { Directories, TaskFields } from "../lib/data"
@@ -67,7 +69,14 @@ interface TaskFormProps {
   onSubmit: (fields: TaskFields, extra: { steps: TaskStep[]; rooms: string[] }) => Promise<void>
 }
 
-export function TaskForm({ initial, directories, submitLabel, detailsOpen, quickCreate = false, onSubmit }: TaskFormProps) {
+export function TaskForm({
+  initial,
+  directories,
+  submitLabel,
+  detailsOpen,
+  quickCreate = false,
+  onSubmit,
+}: TaskFormProps) {
   const [values, setValues] = useState(initial)
   const [steps, setSteps] = useState<string[]>([])
   const [manyRooms, setManyRooms] = useState(false)
@@ -94,17 +103,20 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
     setSaving(true)
     setError("")
     try {
-      await onSubmit({
-        system: values.system,
-        floor: values.floor,
-        title,
-        room: values.room,
-        assignee: values.assignee,
-        marking: values.marking.trim(),
-        priority: values.priority,
-        due_date: dateToDb(values.due_date),
-        description: values.description.trim(),
-      }, { steps: steps.map((text) => ({ text, done: false })), rooms: manyRooms ? rooms : [] })
+      await onSubmit(
+        {
+          system: values.system,
+          floor: values.floor,
+          title,
+          room: values.room,
+          assignee: values.assignee,
+          marking: values.marking.trim(),
+          priority: values.priority,
+          due_date: dateToDb(values.due_date),
+          description: values.description.trim(),
+        },
+        { steps: steps.map((text) => ({ text, done: false })), rooms: manyRooms ? rooms : [] },
+      )
     } catch (submitError) {
       setError(errorMessage(submitError))
     } finally {
@@ -113,8 +125,29 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
   }
 
   // В списке только помещения выбранного этажа.
+  const [choosing, setChoosing] = useState(false)
+  const [query, setQuery] = useState("")
   const floorRooms = directories.rooms.filter((room) => room.floor === values.floor)
 
+  const visibleRooms = floorRooms.filter((r) => r.name.toLowerCase().includes(query.trim().toLowerCase()))
+  function chooseRoom(id: string) {
+    setField("room", id)
+    setChoosing(false)
+    setQuery("")
+  }
+  const searchRooms = (
+    <input
+      type="search"
+      className="field"
+      placeholder="Номер или название"
+      aria-label="Поиск помещения"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.preventDefault()
+      }}
+    />
+  )
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
       <div className="panel space-y-4">
@@ -135,8 +168,8 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
         </label>
 
         {quickCreate && values.system && TASK_TEMPLATES[values.system].length > 0 && (
-          <div>
-            <p className="label">Типовые задачи</p>
+          <details className="task-templates">
+            <summary className="label cursor-pointer py-2">Типовые задачи</summary>
             <div className="flex flex-wrap gap-2">
               {TASK_TEMPLATES[values.system].map((template) => (
                 <button
@@ -153,9 +186,8 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
                 </button>
               ))}
             </div>
-          </div>
+          </details>
         )}
-
         <label className="block">
           <span className="label">Этаж</span>
           <select
@@ -165,6 +197,7 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
             onChange={(event) => {
               setValues((current) => ({ ...current, floor: event.target.value, room: "" }))
               setRooms([])
+              setQuery("")
             }}
           >
             <option value="">Выберите этаж</option>
@@ -187,11 +220,7 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
 
         <label className="block">
           <span className="label">Название</span>
-          <input
-            className="field"
-            value={values.title}
-            onChange={(event) => setField("title", event.target.value)}
-          />
+          <input className="field" value={values.title} onChange={(event) => setField("title", event.target.value)} />
         </label>
 
         {steps.length > 0 && (
@@ -206,34 +235,88 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
         )}
 
         {!manyRooms ? (
-          <label className="block">
-            <span className="label">Помещение</span>
-            <select
-              className="field"
-              value={values.room}
-              disabled={!values.floor}
-              onChange={(event) => setField("room", event.target.value)}
-            >
-              <option value="">{values.floor ? "Не указано" : "Сначала выберите этаж"}</option>
-              {floorRooms.map((room) => (
-                <option key={room.id} value={room.id}>
-                  {room.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <>
+            <div className="phone-only">
+              <span className="label" id="room-label">
+                Помещение
+              </span>
+              <button
+                type="button"
+                className="field flex justify-between items-center text-left"
+                aria-haspopup="dialog"
+                aria-labelledby="room-label room-value"
+                disabled={!values.floor}
+                onClick={() => setChoosing(true)}
+              >
+                <span id="room-value">
+                  {floorRooms.find((r) => r.id === values.room)?.name ??
+                    (values.floor ? "Выбрать помещение" : "Сначала выберите этаж")}
+                </span>
+                <span aria-hidden>⌄</span>
+              </button>
+              {choosing && (
+                <PhoneSheet
+                  title="Выберите помещение"
+                  close={() => {
+                    setChoosing(false)
+                    setQuery("")
+                  }}
+                >
+                  {searchRooms}
+                  <div className="sheet-links">
+                    {!query && (
+                      <button type="button" onClick={() => chooseRoom("")}>
+                        Без помещения
+                      </button>
+                    )}
+                    {visibleRooms.map((r) => (
+                      <button
+                        type="button"
+                        key={r.id}
+                        aria-pressed={values.room === r.id}
+                        onClick={() => chooseRoom(r.id)}
+                      >
+                        {r.name}
+                      </button>
+                    ))}
+                    {!visibleRooms.length && <p>Помещений не найдено</p>}
+                  </div>
+                </PhoneSheet>
+              )}
+            </div>
+            <label className="block desktop-only">
+              <span className="label">Помещение</span>
+              <select
+                className="field"
+                value={values.room}
+                disabled={!values.floor}
+                onChange={(event) => setField("room", event.target.value)}
+              >
+                <option value="">{values.floor ? "Не указано" : "Сначала выберите этаж"}</option>
+                {floorRooms.map((room) => (
+                  <option key={room.id} value={room.id}>
+                    {room.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
         ) : (
           <fieldset>
             <legend className="label">Помещения: {rooms.length}</legend>
+            {floorRooms.length > 8 && searchRooms}
             <div className="max-h-72 space-y-1 overflow-y-auto border-2 border-gray-300 p-2">
-              {floorRooms.map((room) => (
+              {!visibleRooms.length && <p>Помещений не найдено</p>}
+              {visibleRooms.map((room) => (
                 <label key={room.id} className="flex min-h-12 cursor-pointer items-center gap-3 px-1">
                   <input
                     type="checkbox"
                     className="h-6 w-6 shrink-0"
                     checked={rooms.includes(room.id)}
                     onChange={(event) =>
-                      setRooms((current) => (event.target.checked ? [...current, room.id] : current.filter((id) => id !== room.id)))
+                      setRooms((current) =>
+                        event.target.checked ? [...current, room.id] : current.filter((id) => id !== room.id),
+                      )
                     }
                   />
                   <span className="leading-snug">{room.name}</span>
@@ -247,6 +330,7 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
             type="button"
             className="font-semibold underline"
             onClick={() => {
+              setQuery("")
               setManyRooms(!manyRooms)
               setRooms(values.room ? [values.room] : [])
             }}
@@ -260,9 +344,7 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
         <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-2">
           <span className="min-w-0">
             <span className="block font-semibold">Необязательные поля</span>
-            <span className="block text-base leading-snug text-gray-700">
-              Исполнитель, маркировка, срок, описание
-            </span>
+            <span className="block text-base leading-snug text-gray-700">Исполнитель, маркировка, срок, описание</span>
           </span>
           <span className="group-open:rotate-180">
             <ChevronDownIcon />
@@ -277,7 +359,7 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
               onChange={(event) => setField("assignee", event.target.value)}
             >
               <option value="">Не назначен</option>
-              {directories.users.map((user) => (
+              {directories.users.filter(isCrewMember).map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.name}
                 </option>
@@ -332,15 +414,17 @@ export function TaskForm({ initial, directories, submitLabel, detailsOpen, quick
         </div>
       </details>
 
-      {error && (
-        <p role="alert" className="border-2 border-red-700 bg-white p-3 font-semibold text-red-800">
-          {error}
-        </p>
-      )}
+      <div className="task-submit">
+        {error && (
+          <p role="alert" className="border-2 border-red-700 bg-white p-3 font-semibold text-red-800">
+            {error}
+          </p>
+        )}
 
-      <button type="submit" className="btn btn-primary w-full" disabled={saving}>
-        {saving ? "Сохраняем…" : submitLabel}
-      </button>
+        <button type="submit" className="btn btn-primary w-full" disabled={saving}>
+          {saving ? "Сохраняем…" : submitLabel}
+        </button>
+      </div>
     </form>
   )
 }

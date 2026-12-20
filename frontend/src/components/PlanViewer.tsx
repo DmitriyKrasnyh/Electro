@@ -21,6 +21,7 @@ export interface PlanLabel {
   highlighted: boolean // нужное сейчас помещение: крупнее и заметнее
   // Ход прокладки кабелей в помещении. Нет: у помещения нет линий в кабельном журнале.
   progress?: CableProgress
+  color?: string
 }
 
 export type CableProgress = "none" | "partial" | "done"
@@ -34,6 +35,7 @@ export const PROGRESS_STYLES: Record<CableProgress, string> = {
 
 interface PlanViewerProps {
   imageUrl: string
+  paths?: { points: { x: number; y: number }[]; color: string; thickness?: number }[]
   markers: PlanMarker[]
   labels?: PlanLabel[]
   selectedId: string | null
@@ -59,6 +61,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 export function PlanViewer({
   imageUrl,
   markers,
+  paths = [],
   labels = [],
   selectedId,
   draft,
@@ -94,7 +97,8 @@ export function PlanViewer({
     const height = size.height * scale
     // Меньше экрана: по центру. Больше экрана: не даём совсем увести с него.
     const x = width <= box.width ? (box.width - width) / 2 : clamp(next.x, box.width - width - PAN_MARGIN, PAN_MARGIN)
-    const y = height <= box.height ? (box.height - height) / 2 : clamp(next.y, box.height - height - PAN_MARGIN, PAN_MARGIN)
+    const y =
+      height <= box.height ? (box.height - height) / 2 : clamp(next.y, box.height - height - PAN_MARGIN, PAN_MARGIN)
 
     view.current = { x, y, scale }
     contentRef.current.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
@@ -288,9 +292,30 @@ export function PlanViewer({
             src={imageUrl}
             alt="План этажа"
             draggable={false}
-            onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+            onLoad={(event) =>
+              setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+            }
             className={`pointer-events-none block max-w-none bg-white ${size ? "h-full w-full" : "invisible"}`}
           />
+          {size && paths.length > 0 && (
+            <svg
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+            >
+              {paths.map((path, i) => (
+                <polyline
+                  key={i}
+                  points={path.points.map((p) => p.x + "," + p.y).join(" ")}
+                  fill="none"
+                  stroke={path.color}
+                  strokeWidth={path.thickness ?? 4}
+                  vectorEffect="non-scaling-stroke"
+                  strokeLinejoin="round"
+                />
+              ))}
+            </svg>
+          )}
           {/* Номера помещений рисуем раньше точек задач: точки должны оставаться сверху. */}
           {size &&
             labels.map((label) => (
@@ -303,7 +328,7 @@ export function PlanViewer({
                   transform: "translate(-50%, -50%) scale(var(--marker-scale, 1))",
                 }}
                 className={`pointer-events-none absolute border-2 border-gray-950 px-1 leading-tight font-bold whitespace-nowrap ${
-                  label.progress ? PROGRESS_STYLES[label.progress] : "bg-white/90 text-gray-950"
+                  label.color ?? (label.progress ? PROGRESS_STYLES[label.progress] : "bg-white/90 text-gray-950")
                 } ${label.highlighted ? "z-10 px-2 py-0.5 text-lg ring-4 ring-blue-700" : "text-sm"}`}
               >
                 {label.text}

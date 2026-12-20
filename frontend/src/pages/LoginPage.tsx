@@ -1,17 +1,20 @@
+import { Theme } from "../components/Workspace"
 import { useState, type FormEvent } from "react"
-import { Navigate, useNavigate } from "react-router"
+import { Navigate, useNavigate, useLocation } from "react-router"
 import { isLoggedIn, login } from "../lib/auth"
 import { errorMessage } from "../lib/format"
 import { ServerError } from "../lib/supabase"
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const requested = useLocation().state?.next
+  const next = typeof requested === "string" && /^\/(?![\/\\])/.test(requested) ? requested : "/"
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
-  if (isLoggedIn()) return <Navigate to="/" replace />
+  if (isLoggedIn()) return <Navigate to={next} replace />
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -24,7 +27,7 @@ export default function LoginPage() {
     setError("")
     try {
       await login(username, password)
-      navigate("/", { replace: true })
+      navigate(next, { replace: true })
     } catch (loginError) {
       // Код 400 значит, что сервер ответил, но логин или пароль не подошли.
       const wrongCredentials = loginError instanceof ServerError && loginError.status === 400
@@ -34,11 +37,16 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center p-3">
+    <main className="login mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center p-3">
       <div className="border-2 border-gray-950 bg-white">
         <div className="bg-gray-950 p-4 text-white">
-          <h1 className="text-2xl font-bold">Электромонтаж</h1>
-          <p className="text-base text-gray-300">Вход для бригады</p>
+          <h1 className="text-2xl font-bold">
+            Electro <small>2.0</small>
+            <span className="float-right">
+              <Theme />
+            </span>
+          </h1>
+          <p className="text-base text-gray-300">Управление объектом</p>
         </div>
         <form onSubmit={handleSubmit} noValidate className="space-y-4 p-4">
           <label className="block">

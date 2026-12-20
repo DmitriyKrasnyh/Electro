@@ -10,15 +10,18 @@ const positions = new Map<string, number>()
 export function useRestoreScroll(ready: boolean): void {
   const { key } = useLocation()
 
-  // Запоминаем при уходе с экрана, до того как он исчезнет.
+  // При смене списка на короткую карточку браузер может сбросить scrollY
+  // ещё до очистки эффекта. Сохраняем позицию во время прокрутки.
   useLayoutEffect(() => {
-    return () => {
-      positions.set(key, window.scrollY)
-    }
-  }, [key])
-
-  useLayoutEffect(() => {
+    if (!ready) return
     const position = positions.get(key)
-    if (ready && position) window.scrollTo(0, position)
+    if (position !== undefined) window.scrollTo(0, position)
+    const remember = () => {
+      positions.set(key, window.scrollY)
+      if (positions.size > 200) positions.delete(positions.keys().next().value!)
+    }
+    remember()
+    window.addEventListener("scroll", remember, { passive: true })
+    return () => window.removeEventListener("scroll", remember)
   }, [ready, key])
 }

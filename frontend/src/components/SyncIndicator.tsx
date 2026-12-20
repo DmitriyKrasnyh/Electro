@@ -8,7 +8,7 @@ import { useSyncState } from "../lib/sync"
 // Полоса под шапкой: сколько изменений ждут отправки и есть ли связь.
 export function SyncIndicator() {
   const { data } = useLoad(async () => ({ ...(await getOutboxCounts()), lastSync: await getLastSyncTime() }), [])
-  const { online } = useSyncState()
+  const { online, retryPhotos } = useSyncState()
   const pending = data?.pending ?? 0
   const failed = data?.failed ?? 0
 
@@ -41,13 +41,16 @@ export function SyncIndicator() {
       <Band neutral>
         <span>
           Нет связи. {pending} {changesWord(pending)}{" "}
-          {changesWord(pending) === "изменение" ? "сохранено на телефоне и уйдёт само" : "сохранены на телефоне и уйдут сами"}
+          {changesWord(pending) === "изменение"
+            ? "сохранено на телефоне и уйдёт само"
+            : "сохранены на телефоне и уйдут сами"}
           <span className="block text-sm font-normal text-gray-200">Работайте дальше как обычно{updated}</span>
         </span>
       </Band>
     )
   }
 
+  if (online && retryPhotos) return <Band neutral>Не все фото доступны. Повторим автоматически.</Band>
   if (pending > 0 && slowSending) {
     return <Band neutral>Отправляем: {waitingText(pending)}</Band>
   }

@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router"
 import { useState, type FormEvent, type ReactNode } from "react"
 import { PageHeader } from "../components/PageHeader"
 import { useLoad } from "../hooks/useLoad"
@@ -10,6 +11,8 @@ import { ServerError } from "../lib/supabase"
 // Пароль хранится на сервере, поэтому здесь нужна связь.
 export default function PasswordPage() {
   const user = useCurrentUser()
+  const [params] = useSearchParams()
+  const target = user?.is_admin ? params.get("user") : ""
   // Пароль в перчатках легко набрать с ошибкой: его можно показать.
   const [showPasswords, setShowPasswords] = useState(false)
   const passwordType = showPasswords ? "text" : "password"
@@ -28,7 +31,7 @@ export default function PasswordPage() {
           Показывать пароли
         </label>
 
-        <OwnPasswordForm passwordType={passwordType} />
+        {!target && <OwnPasswordForm passwordType={passwordType} />}
         {user?.is_admin && <CrewPasswordForm passwordType={passwordType} currentUserId={user.id} />}
       </main>
     </>
@@ -72,9 +75,27 @@ function OwnPasswordForm({ passwordType }: { passwordType: string }) {
   return (
     <form onSubmit={handleSubmit} noValidate className="panel space-y-4">
       <h2 className="panel-title">Мой пароль</h2>
-      <PasswordField label="Текущий пароль" type={passwordType} value={current} onChange={setCurrent} autoComplete="current-password" />
-      <PasswordField label="Новый пароль" type={passwordType} value={next} onChange={setNext} autoComplete="new-password" />
-      <PasswordField label="Новый пароль ещё раз" type={passwordType} value={repeat} onChange={setRepeat} autoComplete="new-password" />
+      <PasswordField
+        label="Текущий пароль"
+        type={passwordType}
+        value={current}
+        onChange={setCurrent}
+        autoComplete="current-password"
+      />
+      <PasswordField
+        label="Новый пароль"
+        type={passwordType}
+        value={next}
+        onChange={setNext}
+        autoComplete="new-password"
+      />
+      <PasswordField
+        label="Новый пароль ещё раз"
+        type={passwordType}
+        value={repeat}
+        onChange={setRepeat}
+        autoComplete="new-password"
+      />
       <p className="text-base text-gray-700">Не короче {MIN_PASSWORD_LENGTH} символов.</p>
       <ResultMessage result={result} />
       <button type="submit" className="btn btn-primary w-full" disabled={saving}>
@@ -99,7 +120,8 @@ function CrewPasswordForm({ passwordType, currentUserId }: { passwordType: strin
   const { data: directories } = useLoad(getDirectories, [])
   // Свой пароль администратор меняет формой выше: там проверяется текущий пароль.
   const crew = (directories?.users ?? []).filter((person) => person.id !== currentUserId)
-  const [userId, setUserId] = useState("")
+  const [params] = useSearchParams()
+  const [userId, setUserId] = useState(params.get("user") ?? "")
   const [password, setPassword] = useState("")
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -132,11 +154,19 @@ function CrewPasswordForm({ passwordType, currentUserId }: { passwordType: strin
 
   return (
     <form onSubmit={handleSubmit} noValidate className="panel space-y-4">
-      <h2 className="panel-title">Пароль для члена бригады</h2>
+      <h2 className="panel-title">Пароль пользователя</h2>
       <p className="text-base text-gray-700">Если кто-то забыл пароль, задайте ему новый.</p>
       <label className="block">
         <span className="label">Кому</span>
-        <select className="field" value={userId} onChange={(event) => setUserId(event.target.value)}>
+        <select
+          className="field"
+          value={userId}
+          onChange={(event) => {
+            setUserId(event.target.value)
+            setPassword("")
+            setResult(null)
+          }}
+        >
           <option value="">Выберите человека</option>
           {crew.map((item) => (
             <option key={item.id} value={item.id}>
@@ -145,7 +175,13 @@ function CrewPasswordForm({ passwordType, currentUserId }: { passwordType: strin
           ))}
         </select>
       </label>
-      <PasswordField label="Новый пароль" type={passwordType} value={password} onChange={setPassword} autoComplete="new-password" />
+      <PasswordField
+        label="Новый пароль"
+        type={passwordType}
+        value={password}
+        onChange={setPassword}
+        autoComplete="new-password"
+      />
       <ResultMessage result={result} />
       <button type="submit" className="btn btn-primary w-full" disabled={saving}>
         {saving ? "Сохраняем…" : "Задать пароль"}
@@ -166,7 +202,9 @@ function crewPasswordError(error: unknown): string {
 // --- Общее ---
 
 function checkNewPassword(password: string): string {
-  return password.length < MIN_PASSWORD_LENGTH ? `Новый пароль должен быть не короче ${MIN_PASSWORD_LENGTH} символов.` : ""
+  return password.length < MIN_PASSWORD_LENGTH
+    ? `Новый пароль должен быть не короче ${MIN_PASSWORD_LENGTH} символов.`
+    : ""
 }
 
 interface PasswordFieldProps {

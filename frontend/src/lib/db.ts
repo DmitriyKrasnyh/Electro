@@ -1,3 +1,4 @@
+import { AUTH_STORAGE_KEY } from "./supabase"
 import Dexie, { type Table } from "dexie"
 import type {
   CableLine,
@@ -76,12 +77,30 @@ export interface OutboxItem {
   id?: number // порядковый номер: отправляем строго в том порядке, в каком действовали
   label: string // что показать человеку на экране очереди
   createdAt: string
+  photoRetryChecked?: boolean
   failed: boolean // сервер отказал, и повтор сам по себе не поможет
   error?: string
   requests: OutboxRequest[]
   // Есть только у правок задачи: время правки для правила «последняя правка побеждает».
   taskEditTime?: string
 }
+
+// Для обновления уже установленной PWA оставляем существующую очередь за текущим сотрудником.
+function initialUser(): string {
+  try {
+    const user = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? "null")?.user
+    return user?.app_metadata?.electro_viewer ? "" : (user?.id ?? "")
+  } catch {
+    return ""
+  }
+}
+export const databaseOwner = initialUser()
+const legacyKey = "electro-legacy-owner"
+if (localStorage.getItem(legacyKey) === null) localStorage.setItem(legacyKey, databaseOwner || "unassigned")
+const databaseName =
+  databaseOwner && localStorage.getItem(legacyKey) === databaseOwner
+    ? "electro-supabase"
+    : "electro-user-" + (databaseOwner || "anonymous")
 
 class AppDatabase extends Dexie {
   users!: Table<User, string>
@@ -109,7 +128,7 @@ class AppDatabase extends Dexie {
   constructor() {
     // Новое имя базы после переезда на Supabase: данные от прежнего сервера
     // с этими не совпадают и на устройстве больше не нужны (см. main.tsx).
-    super("electro-supabase")
+    super(databaseName)
     // Таблицы данных названы как таблицы в Supabase, кроме users (там profiles).
     // В строках перечислены поля для поиска.
     this.version(1).stores({

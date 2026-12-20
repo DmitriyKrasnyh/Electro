@@ -14,7 +14,7 @@ export const LOGIN_EMAIL_DOMAIN = "brigada.local"
 
 interface StoredSession {
   refresh_token?: string
-  user?: { id: string; email?: string }
+  user?: { id: string; email?: string; app_metadata?: { electro_viewer?: string } }
 }
 
 // Читаем вход прямо из хранилища браузера: так ответ есть сразу, без ожидания сети.
@@ -24,6 +24,14 @@ function readSession(): StoredSession | null {
   } catch {
     return null
   }
+}
+
+export function viewerOrganization() {
+  return readSession()?.user?.app_metadata?.electro_viewer ?? ""
+}
+
+export function isCrewMember(user: User) {
+  return !user.viewer_org && !user.suspended && !["expluatation", "soyuznio", "uk"].includes(user.username.toLowerCase())
 }
 
 function sessionUserId(): string {

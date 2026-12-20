@@ -1,3 +1,7 @@
+import { Overview } from "../components/Overview"
+import { Theme } from "../components/Workspace"
+import { Bell } from "lucide-react"
+import { useAlerts } from "../lib/alerts"
 import { Link } from "react-router"
 import { GlobalSearch } from "../components/GlobalSearch"
 import { LoadStatus } from "../components/LoadStatus"
@@ -16,6 +20,7 @@ import { TASK_SYSTEMS, type Task } from "../types"
 
 export default function HomePage() {
   const user = useCurrentUser()
+  const { unread } = useAlerts()
   const install = useInstallPrompt()
   const { data, error, reload } = useLoad(async () => {
     const [tasks, directories, cableLines, panels] = await Promise.all([
@@ -30,6 +35,7 @@ export default function HomePage() {
   useRestoreScroll(Boolean(data))
 
   async function handleLogout() {
+    if (!window.confirm("Выйти из Electro на этом устройстве?")) return
     const unsent = await logout()
     if (unsent > 0) {
       window.alert(
@@ -42,52 +48,68 @@ export default function HomePage() {
   return (
     <>
       <PageHeader
-        title="Электромонтаж"
+        title="Electro"
         subtitle={user?.name}
         right={
-          <button type="button" className="btn btn-header" onClick={() => void handleLogout()}>
-            Выйти
-          </button>
+          <>
+            <Link to="/alerts" className="notice-link" aria-label={"Уведомления, непрочитанных " + unread}>
+              <Bell size={19} />
+              {unread > 0 && <b>{unread}</b>}
+            </Link>
+            <Theme />
+            <button type="button" className="btn btn-header" onClick={() => void handleLogout()}>
+              Выйти
+            </button>
+          </>
         }
       />
-      <main className="page pb-24">
+      <main className="page home">
         {!data ? (
           <LoadStatus error={error} onRetry={reload} />
         ) : (
           <>
-            <GlobalSearch tasks={data.tasks} cableLines={data.cableLines} panels={data.panels} directories={data.directories} />
+            <Overview tasks={data.tasks} />
+            {user?.is_admin && (
+              <nav className="admin-quick" aria-label="Администратор">
+                <Link to="/admin">Пользователи</Link>
+                <Link to="/publications">Публикации</Link>
+                <Link to="/preview">Предпросмотр</Link>
+              </nav>
+            )}
+            <div className="tools-row">
+              <GlobalSearch
+                tasks={data.tasks}
+                cableLines={data.cableLines}
+                panels={data.panels}
+                directories={data.directories}
+              />
+              <QuickAddButton />
+            </div>
 
-            <section className="grid gap-3 sm:grid-cols-2">
+            <nav className="phone-only home-quick" aria-label="Быстрый доступ">
+              <Link to="/tasks?filter=Мои">
+                Мои задачи · {data.tasks.filter((task) => task.assignee === user?.id && task.status !== "done").length}
+              </Link>
+              <Link to="/documents">Документы</Link>
+            </nav>
+            <section className="systems">
+              <div className="system-row system-head">
+                <h2>Система</h2>
+                <span>Всего</span>
+                <span>Сдано</span>
+                <span>Блок.</span>
+              </div>
               {TASK_SYSTEMS.map((system) => (
-                <SystemCard
-                  key={system}
-                  system={system}
-                  tasks={data.tasks.filter((task) => task.system === system)}
-                />
+                <SystemCard key={system} system={system} tasks={data.tasks.filter((task) => task.system === system)} />
               ))}
             </section>
 
-            <div className="grid grid-cols-2 gap-2">
-              <Link to="/plans" className="btn w-full px-2">
-                Планы этажей
-              </Link>
-              <Link to="/cables" className="btn w-full px-2">
-                Кабельный журнал
-              </Link>
-              <Link to="/documents" className="btn w-full px-2">
-                Документы
-              </Link>
-              <Link to="/grounding" className="btn w-full px-2">
-                Замеры заземления
-              </Link>
-              <Link to="/hidden-works" className="btn w-full px-2">
-                Фото скрытых работ
-              </Link>
-              <Link to="/panels" className="btn w-full px-2">
-                Щиты
-              </Link>
-            </div>
-
+            <nav className="shortcuts">
+              <Link to="/calendar">График</Link>
+              <Link to="/warehouse">Склад</Link>
+              <Link to="/labels">Этикетки</Link>
+              <Link to="/reports">Отчёты</Link>
+            </nav>
             <TaskSection
               title="Мои задачи"
               emptyText="Открытых задач на вас нет."
@@ -99,21 +121,13 @@ export default function HomePage() {
             <TaskSection
               title="Заблокировано"
               emptyText="Заблокированных задач нет."
-              tasks={data.tasks.filter((task) => task.blocked)}
+              tasks={data.tasks.filter((task) => task.blocked && task.status !== "done")}
               directories={data.directories}
               tasksById={data.tasksById}
             />
 
-            <div className="space-y-2">
-              <Link to="/directories" className="btn w-full">
-                Этажи и помещения
-              </Link>
-              <Link to="/sync" className="btn w-full">
-                Отправка изменений
-              </Link>
-              <Link to="/password" className="btn w-full">
-                Пароль
-              </Link>
+            <div className="home-links">
+              <Link to="/more">Все разделы</Link>
               {install && (
                 <button type="button" className="btn w-full" onClick={install}>
                   Установить на экран телефона
@@ -123,7 +137,6 @@ export default function HomePage() {
           </>
         )}
       </main>
-      <QuickAddButton />
     </>
   )
 }

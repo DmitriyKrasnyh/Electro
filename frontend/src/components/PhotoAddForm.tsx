@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { compressPhoto } from "../lib/compressPhoto"
 import { errorMessage } from "../lib/format"
 import { PHOTO_TYPES, PHOTO_TYPE_LABELS, type PhotoType } from "../types"
@@ -14,7 +14,11 @@ type Step = "idle" | "compressing" | "saving"
 // Шаги добавления фото: выбор типа, комментарий, сжатие, сохранение на устройстве.
 // На сервер фото отправится само, как только появится связь.
 export function PhotoAddForm({ file, onCancel, onSubmit }: PhotoAddFormProps) {
+  const form = useRef<HTMLFormElement>(null)
   const [previewUrl, setPreviewUrl] = useState("")
+  useEffect(() => {
+    if (previewUrl) form.current?.scrollIntoView({ block: "start" })
+  }, [previewUrl])
   const [type, setType] = useState<PhotoType | "">("")
   const [comment, setComment] = useState("")
   const [step, setStep] = useState<Step>("idle")
@@ -57,7 +61,7 @@ export function PhotoAddForm({ file, onCancel, onSubmit }: PhotoAddFormProps) {
   const busy = step !== "idle"
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+    <form ref={form} className="photo-form space-y-4" onSubmit={handleSubmit} noValidate>
       {previewUrl && (
         <img src={previewUrl} alt="Выбранное фото" className="max-h-64 w-full bg-gray-200 object-contain" />
       )}
@@ -91,21 +95,23 @@ export function PhotoAddForm({ file, onCancel, onSubmit }: PhotoAddFormProps) {
         </label>
       </fieldset>
 
-      {error && (
-        <p role="alert" className="font-semibold text-red-800">
-          {error}
-        </p>
-      )}
+      <div className="photo-submit">
+        {error && (
+          <p role="alert" className="font-semibold text-red-800">
+            {error}
+          </p>
+        )}
 
-      <div className="flex gap-2">
-        <button type="button" className="btn" disabled={busy} onClick={onCancel}>
-          Отмена
-        </button>
-        <button type="submit" className="btn btn-primary min-w-0 flex-1 px-2" disabled={busy}>
-          {step === "compressing" && "Сжимаем…"}
-          {step === "saving" && "Сохраняем…"}
-          {step === "idle" && "Сохранить фото"}
-        </button>
+        <div className="flex gap-2">
+          <button type="button" className="btn" disabled={busy} onClick={onCancel}>
+            Отмена
+          </button>
+          <button type="submit" className="btn btn-primary min-w-0 flex-1 px-2" disabled={busy}>
+            {step === "compressing" && "Сжимаем…"}
+            {step === "saving" && "Сохраняем…"}
+            {step === "idle" && "Сохранить фото"}
+          </button>
+        </div>
       </div>
     </form>
   )

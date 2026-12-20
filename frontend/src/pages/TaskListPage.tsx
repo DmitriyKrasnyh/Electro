@@ -1,3 +1,4 @@
+import { isCrewMember } from "../lib/auth"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
 import { AddTaskButton } from "../components/AddTaskButton"
 import { LoadStatus } from "../components/LoadStatus"
@@ -125,7 +126,7 @@ export default function TaskListPage() {
                 >
                   <option value="">Все</option>
                   <option value={NO_ASSIGNEE}>Не назначен</option>
-                  {data.directories.users.map((item) => (
+                  {data.directories.users.filter(isCrewMember).map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>

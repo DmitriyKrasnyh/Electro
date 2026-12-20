@@ -50,7 +50,11 @@ export default function PlanPage() {
   for (const room of floorRooms) {
     const lines = (data?.cableLines ?? []).filter((line) => line.room === room.id)
     if (lines.length === 0) continue
-    const progress = lines.every((line) => line.box_at) ? "done" : lines.some((line) => line.laid_at) ? "partial" : "none"
+    const progress = lines.every((line) => line.box_at)
+      ? "done"
+      : lines.some((line) => line.laid_at)
+        ? "partial"
+        : "none"
     progressByRoom.set(room.id, progress)
   }
 
@@ -193,7 +197,15 @@ export default function PlanPage() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <PageHeader title={data?.floor.name ?? "План этажа"} backTo={backTo} />
+      <PageHeader
+        title={data?.floor.name ?? "План этажа"}
+        backTo={backTo}
+        right={
+          <Link className="btn btn-header" to={`/floors/${id}/layers`}>
+            Слои
+          </Link>
+        }
+      />
 
       <main className="relative min-h-0 flex-1 bg-gray-300">
         {url ? (
@@ -224,8 +236,7 @@ export default function PlanPage() {
             {placeRoomId ? (
               <>
                 <p className="leading-snug font-semibold break-words">
-                  {draft ? "Помещение здесь:" : "Нажмите на план, где находится помещение:"}{" "}
-                  {placingRoom?.name}
+                  {draft ? "Помещение здесь:" : "Нажмите на план, где находится помещение:"} {placingRoom?.name}
                 </p>
                 <div className="flex gap-2">
                   <button type="button" className="btn" onClick={backFromPlacing}>

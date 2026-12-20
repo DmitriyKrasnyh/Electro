@@ -11,6 +11,8 @@ export interface BaseRecord {
 export interface User extends BaseRecord {
   username: string
   name: string
+  viewer_org?: string
+  suspended?: boolean
   is_admin?: boolean // может задавать пароли другим (см. supabase/04_passwords.sql)
 }
 

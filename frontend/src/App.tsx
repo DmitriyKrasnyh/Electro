@@ -1,7 +1,19 @@
+import { databaseOwner } from "./lib/db"
+import { Workspace, More, AllTasks } from "./components/Workspace"
+import Alerts from "./pages/Alerts"
+import WarehousePage from "./pages/Warehouse"
+import Costs from "./pages/Costs"
+import CalendarPage from "./pages/Calendar"
+import Labels from "./pages/Labels"
+import Admin from "./pages/Admin"
+import Reports from "./pages/Reports"
+import Layers from "./pages/Layers"
+import Publications from "./pages/Publications"
+import Portal from "./pages/Portal"
 import { useEffect } from "react"
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router"
 import { FirstSyncGate } from "./components/FirstSyncGate"
-import { isLoggedIn, useCurrentUser } from "./lib/auth"
+import { isLoggedIn, useCurrentUser, viewerOrganization } from "./lib/auth"
 import CablesPage from "./pages/CablesPage"
 import DirectoriesPage from "./pages/DirectoriesPage"
 import DocumentPage from "./pages/DocumentPage"
@@ -27,11 +39,22 @@ import TaskListPage from "./pages/TaskListPage"
 
 // Не пускает на экраны без входа и ждёт первой загрузки данных на новом устройстве.
 function RequireAuth() {
-  useCurrentUser() // перерисовка при входе и выходе
-  if (!isLoggedIn()) return <Navigate to="/login" replace />
+  const user = useCurrentUser() // перерисовка при входе и выходе
+  const changed = !!user && isLoggedIn() && !viewerOrganization() && user.id !== databaseOwner
+  useEffect(() => {
+    if (changed) window.location.reload()
+  }, [changed])
+  if (changed) return null
+  if (!isLoggedIn()) return <Navigate to="/login" state={{ next: location.pathname + location.search }} replace />
+  const organization = viewerOrganization()
+  if (organization && location.pathname.startsWith("/rooms/"))
+    return <Navigate replace to={"/?room=" + encodeURIComponent(location.pathname.slice(7))} />
+  if (organization) return <Portal organization={organization} />
   return (
     <FirstSyncGate>
-      <Outlet />
+      <Workspace>
+        <Outlet />
+      </Workspace>
     </FirstSyncGate>
   )
 }
@@ -55,6 +78,18 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireAuth />}>
+          <Route path="/more" element={<More />} />
+          <Route path="/tasks" element={<AllTasks />} />
+          <Route path="/alerts" element={<Alerts />} />
+          <Route path="/warehouse" element={<WarehousePage />} />
+          <Route path="/costs" element={<Costs />} />
+          <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/labels" element={<Labels />} />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/floors/:id/layers" element={<Layers />} />
+          <Route path="/publications" element={<Publications />} />
+          <Route path="/preview" element={<Portal organization="Предпросмотр" preview />} />
           <Route path="/" element={<HomePage />} />
           <Route path="/systems/:system" element={<TaskListPage />} />
           <Route path="/tasks/new" element={<TaskCreatePage />} />

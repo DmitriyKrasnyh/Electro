@@ -1,3 +1,4 @@
+import { PhoneSheet } from "../components/PhoneSheet"
 import { useState, type ChangeEvent } from "react"
 import { Link, useParams } from "react-router"
 import { BlockPanel } from "../components/BlockPanel"
@@ -16,12 +17,22 @@ import { StatusPicker } from "../components/StatusPicker"
 import { StepsPanel } from "../components/StepsPanel"
 import { useLoad } from "../hooks/useLoad"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
-import { getDirectories, getHistory, getPhotos, getTask, getTasks, updateTask, waitingOn, type TaskChanges } from "../lib/data"
+import {
+  getDirectories,
+  getHistory,
+  getPhotos,
+  getTask,
+  getTasks,
+  updateTask,
+  waitingOn,
+  type TaskChanges,
+} from "../lib/data"
 import { formatDate, hasPlanPoint, isOverdue, nameById } from "../lib/format"
 import { PRIORITY_LABELS, STATUS_LABELS, SYSTEM_LABELS, TASK_STATUSES } from "../types"
 
 export default function TaskDetailPage() {
   const { id = "" } = useParams()
+  const [statusOpen, setStatusOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<unknown>(null)
   const [pickedPhoto, setPickedPhoto] = useState<File | null>(null)
@@ -63,15 +74,16 @@ export default function TaskDetailPage() {
   const previous = task?.depends_on ? tasksById.get(task.depends_on) : undefined
   const followers = task ? (data?.tasks ?? []).filter((item) => item.depends_on === task.id).length : 0
   const chainSummary =
-    [previous ? `после: ${previous.title}` : "", followers ? `ждут её: ${followers}` : ""].filter(Boolean).join(" · ") || "не связана"
+    [previous ? `после: ${previous.title}` : "", followers ? `ждут её: ${followers}` : ""]
+      .filter(Boolean)
+      .join(" · ") || "не связана"
 
-  // Снимок с кнопки «Фото» вверху: форма подписи открывается в блоке фото.
+  // Снимок с кнопки «Фото»: форма подписи открывается в блоке фото.
   function handleQuickPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ""
     if (!file) return
     setPickedPhoto(file)
-    requestAnimationFrame(() => document.getElementById("photos")?.scrollIntoView({ behavior: "smooth" }))
   }
 
   return (
@@ -99,6 +111,11 @@ export default function TaskDetailPage() {
           <>
             <section className="panel space-y-3">
               <h2 className="text-2xl leading-tight font-bold break-words">{task.title}</h2>
+              {hasPlanPoint(task) && data.directories.floors.some((f) => f.id === task.floor && f.plan) && (
+                <Link className="phone-only plan-link" to={`/floors/${task.floor}/plan?task=${task.id}`}>
+                  Показать на плане
+                </Link>
+              )}
               <p className="leading-snug font-semibold">
                 {nameById(data.directories.floors, task.floor)}
                 {task.room && (
@@ -121,31 +138,69 @@ export default function TaskDetailPage() {
                   />
                 )}
               </dl>
-              {waiting && <p className="leading-snug font-semibold break-words text-amber-800">Ждёт: {waiting.title}</p>}
+              {waiting && (
+                <p className="leading-snug font-semibold break-words text-amber-800">Ждёт: {waiting.title}</p>
+              )}
               {task.description && <p className="leading-snug break-words whitespace-pre-line">{task.description}</p>}
             </section>
 
             {/* Два самых частых действия на объекте: следующий статус и фото. */}
-            <div className="grid grid-cols-[1fr_auto] gap-2">
+            <div className={`grid grid-cols-[1fr_auto] gap-2 ${!pickedPhoto && saveError == null ? "task-tools" : ""}`}>
+              <button
+                type="button"
+                className="btn phone-only status-open"
+                aria-haspopup="dialog"
+                onClick={() => setStatusOpen(true)}
+              >
+                {STATUS_LABELS[task.status]} ⌄
+              </button>
+              {statusOpen && (
+                <PhoneSheet title="Статус задачи" close={() => setStatusOpen(false)}>
+                  <StatusPicker
+                    status={task.status}
+                    disabled={saving}
+                    onChange={(status) => {
+                      setStatusOpen(false)
+                      void save({ status })
+                    }}
+                  />
+                </PhoneSheet>
+              )}
               {next ? (
-                <button type="button" className="btn btn-primary px-2" disabled={saving} onClick={() => void save({ status: next })}>
-                  Дальше: {STATUS_LABELS[next]}
+                <button
+                  type="button"
+                  className="btn btn-primary px-2"
+                  disabled={saving}
+                  onClick={() => void save({ status: next })}
+                >
+                  <span className="desktop-only">Дальше: {STATUS_LABELS[next]}</span>
+                  <span className="phone-only">
+                    {next === "in_progress" ? "Начать" : next === "done" ? "Сдать" : STATUS_LABELS[next]}
+                  </span>
                 </button>
               ) : (
-                <p className="flex min-h-14 items-center justify-center border-2 border-green-700 bg-green-50 px-2 font-semibold text-green-900">
+                <p className="desktop-only flex min-h-14 items-center justify-center border-2 border-green-700 bg-green-50 px-2 font-semibold text-green-900">
                   Задача сдана
                 </p>
               )}
               <label className="btn px-3">
                 <CameraIcon />
                 Фото
-                <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={handleQuickPhoto} />
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  onChange={handleQuickPhoto}
+                />
               </label>
             </div>
 
-            <Collapsible title="Статус" value={`${STATUS_LABELS[task.status]} · выбрать другой`}>
-              <StatusPicker status={task.status} disabled={saving} onChange={(status) => void save({ status })} />
-            </Collapsible>
+            <div className={pickedPhoto || saveError != null ? "" : "desktop-only"}>
+              <Collapsible title="Статус" value={`${STATUS_LABELS[task.status]} · выбрать другой`}>
+                <StatusPicker status={task.status} disabled={saving} onChange={(status) => void save({ status })} />
+              </Collapsible>
+            </div>
             <BlockPanel task={task} disabled={saving} onSave={save} />
             <StepsPanel task={task} users={data.directories.users} disabled={saving} onSave={save} />
 
@@ -169,14 +224,13 @@ export default function TaskDetailPage() {
             <Collapsible title="Точка на плане" value={hasPlanPoint(task) ? "поставлена" : "не поставлена"}>
               <PlanPointPanel task={task} floor={data.directories.floors.find((floor) => floor.id === task.floor)} />
             </Collapsible>
-            <Collapsible
-              title="Цепочка работ"
-              value={chainSummary}
-              defaultOpen={Boolean(waiting)}
-            >
+            <Collapsible title="Цепочка работ" value={chainSummary} defaultOpen={Boolean(waiting)}>
               <ChainPanel task={task} tasks={data.tasks} disabled={saving} onSave={save} />
             </Collapsible>
-            <Collapsible title="История изменений" value={`записей: ${data.history.filter((row) => row.field !== "created").length}`}>
+            <Collapsible
+              title="История изменений"
+              value={`записей: ${data.history.filter((row) => row.field !== "created").length}`}
+            >
               <HistoryList task={task} history={data.history} users={data.directories.users} />
             </Collapsible>
           </>

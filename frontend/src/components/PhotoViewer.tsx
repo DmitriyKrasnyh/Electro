@@ -1,3 +1,4 @@
+import PhotoPublication from "./PhotoPublication"
 import { useEffect } from "react"
 import type { PhotoUrls } from "../lib/data"
 import { formatDateTime, nameById } from "../lib/format"
@@ -6,6 +7,7 @@ import { ArrowLeftIcon, ArrowRightIcon, CloseIcon } from "./icons"
 
 // Всё, что просмотру нужно от фото: годится и фото задачи, и фото скрытых работ.
 interface ViewablePhoto extends PhotoUrls {
+  file: string
   id: string
   comment: string
   taken_at: string
@@ -85,6 +87,7 @@ export function PhotoViewer<T extends ViewablePhoto>({ photos, index, users, onC
           {formatDateTime(photo.taken_at)} · {nameById(users, photo.author)}
           {photo.pending && " · ждёт отправки"}
         </p>
+        {!photo.pending && <PhotoPublication key={photo.file} file={photo.file} />}
         {photo.comment && <p className="break-words whitespace-pre-line">{photo.comment}</p>}
       </div>
 

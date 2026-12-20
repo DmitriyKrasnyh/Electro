@@ -9,10 +9,19 @@ const REQUEST_TIMEOUT = 30_000
 
 // Свой срок ожидания для запросов, которым библиотека не даёт его задать (вход, загрузка
 // файлов). Без него запрос на пропавшей связи висел бы бесконечно.
+export function timeout(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms)
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(), ms)
+  return controller.signal
+}
+
 function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if (init?.signal) return fetch(input, init)
-  const isUpload = String(input instanceof Request ? input.url : input).includes("/storage/v1/object/") && init?.method === "POST"
-  return fetch(input, { ...init, signal: AbortSignal.timeout(isUpload ? UPLOAD_TIMEOUT : REQUEST_TIMEOUT) })
+  const path = new URL(input instanceof Request ? input.url : String(input), location.origin).pathname
+  const isUpload = init?.method === "POST" && path.includes("/storage/v1/object/") && !path.includes("/object/sign/")
+  const isPhoto = init?.method === "POST" && path.includes("/storage/v1/object/photos/")
+  return fetch(input, { ...init, signal: timeout(isPhoto ? 120000 : isUpload ? UPLOAD_TIMEOUT : REQUEST_TIMEOUT) })
 }
 
 // Ключ, под которым библиотека хранит вход в браузере. Задан явно: его читает lib/auth.ts.
@@ -47,6 +56,7 @@ export class ServerError extends Error {
 interface AnyError {
   message?: string
   status?: number
+  statusCode?: string | number
   code?: string
   name?: string
 }
@@ -68,7 +78,7 @@ export function toServerError(error: unknown, status?: number): ServerError {
     e.name === "StorageUnknownError" ||
     e.name === "TimeoutError" ||
     e.name === "AbortError"
-  const finalStatus = noAnswer ? 0 : (status ?? e.status ?? 0)
+  const finalStatus = noAnswer ? 0 : (status ?? e.status ?? (Number(e.statusCode) || 0))
   return new ServerError(e.message ?? String(error), finalStatus, e.code ?? "")
 }
 

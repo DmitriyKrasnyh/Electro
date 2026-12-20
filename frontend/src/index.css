@@ -68,11 +68,7 @@
 
   /* Сигнальная лента: метка заблокированной задачи, видна издалека. */
   .hazard {
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--color-red-700) 0 12px,
-      var(--color-white) 12px 24px
-    );
+    background: var(--color-red-700);
   }
 }
 

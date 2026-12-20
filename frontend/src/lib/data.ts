@@ -605,7 +605,7 @@ function withUrls<T extends LocalPhoto | LocalSitePhoto>(photo: T, signedUrl: st
   if (photo.localFile) {
     const url = localUrl ?? URL.createObjectURL(photo.localFile)
     localPhotoUrls.set(photo.id, url)
-    return { ...photo, thumbUrl: url, fullUrl: url, pending: true }
+    return { ...photo, thumbUrl: url, fullUrl: url, pending: !photo.file }
   }
   if (localUrl) {
     URL.revokeObjectURL(localUrl)

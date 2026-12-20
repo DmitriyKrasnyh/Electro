@@ -19,7 +19,7 @@ export interface OpenPdf {
   close: () => Promise<void>
 }
 
-export async function openPdf(file: Blob): Promise<OpenPdf> {
+export async function openPdf(file: Blob, sizes = SIZES): Promise<OpenPdf> {
   // Библиотека большая, поэтому загружаем её только когда нужно нарисовать PDF.
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs")
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -35,7 +35,7 @@ export async function openPdf(file: Blob): Promise<OpenPdf> {
     const page = await pdf.getPage(pageNumber)
     const original = page.getViewport({ scale: 1 })
 
-    for (const size of SIZES) {
+    for (const size of sizes) {
       const viewport = page.getViewport({ scale: size / Math.max(original.width, original.height) })
       const canvas = document.createElement("canvas")
       canvas.width = Math.floor(viewport.width)
