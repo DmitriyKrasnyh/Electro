@@ -33,7 +33,18 @@ try {
     profiles: [{ id: "u", username: "demo", name: "Тест" }],
     objects: [{ id: "o", name: "Объект" }],
     floors: [{ id: "f", object: "o", name: "Этаж" }],
-    tasks: [{ id: "t", floor: "f", system: "electric", status: "done", title: "Монтаж" }],
+    tasks: [
+      { id: "t", floor: "f", system: "electric", assignee: "u", status: "in_progress", title: "Монтаж", steps: {} },
+      {
+        id: "s",
+        floor: "f",
+        system: "electric",
+        assignee: "u",
+        status: "in_progress",
+        title: "Тест этапов",
+        steps: JSON.stringify([{ text: "Проверка этапа", done: false }]),
+      },
+    ],
     photos: [{ id: "p", file: "p.png", task: "t", type: "after", author: "u", taken_at: now }],
   }
   let first,
@@ -108,7 +119,12 @@ try {
   await p.getByLabel("Пароль").fill("test")
   await p.getByRole("button", { name: "Войти" }).click()
   await p.locator(".task-tools").waitFor()
+  await p.getByText(/Не удалось прочитать этапы/).waitFor()
   await p.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await p.goto(origin)
+  await p.getByText("Проверка этапа", { exact: true }).waitFor()
+  await p.locator('a[href="/tasks/t"]').first().click()
+  await p.locator(".task-tools").waitFor()
   await p.context().setOffline(true)
   for (let i = 0; i < 2; i++) {
     await p.locator(".task-tools input").setInputFiles("public/icons/icon-512.png")

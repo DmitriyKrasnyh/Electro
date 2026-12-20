@@ -1,4 +1,4 @@
-import { markStep, type TaskChanges } from "../lib/data"
+import { markStep, readSteps, type TaskChanges } from "../lib/data"
 import { formatDateTime, nameById } from "../lib/format"
 import type { Task, TaskStep, User } from "../types"
 import { AddItemForm } from "./AddItemForm"
@@ -15,7 +15,9 @@ interface StepsPanelProps {
 // Выполняются строго по порядку: следующий этап открывается, когда отмечен предыдущий.
 // Пример: проложить кабель → закрепить → промаркировать → подключить.
 export function StepsPanel({ task, users, disabled, onSave }: StepsPanelProps) {
-  const steps: TaskStep[] = task.steps ?? []
+  const parsed = readSteps(task.steps)
+  if (!parsed) return <p role="status">Не удалось прочитать этапы. Исходные данные сохранены.</p>
+  const steps: TaskStep[] = parsed
   const doneCount = steps.filter((step) => step.done).length
   const current = steps.findIndex((step) => !step.done) // -1: все выполнены
   const lastDone = current === -1 ? steps.length - 1 : current - 1

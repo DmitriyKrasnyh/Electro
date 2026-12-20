@@ -639,8 +639,8 @@ function historyValues(
     return [checklistDifference(oldList, newList), checklistDifference(newList, oldList)]
   }
   if (field === "steps") {
-    const oldList = (oldValue ?? []) as TaskStep[]
-    const newList = (newValue ?? []) as TaskStep[]
+    const oldList = readSteps(oldValue) ?? []
+    const newList = readSteps(newValue) ?? []
     return [stepsDifference(oldList, newList), stepsDifference(newList, oldList)]
   }
   return [historyText(field, oldValue, directories), historyText(field, newValue, directories)]
@@ -688,9 +688,26 @@ function stepsDifference(list: TaskStep[], other: TaskStep[]): string {
 
 // --- Этапы работы ---
 
-// Текущий этап: первый невыполненный. null, если этапов нет или все выполнены.
-export function currentStep(task: Pick<Task, "steps">): { index: number; step: TaskStep } | null {
-  const steps = task.steps ?? []
+// JSONB и старый локальный кэш могут содержать строку вместо массива.
+// Не разрешаем перезаписывать этапы, которые не удалось прочитать.
+export function readSteps(value: unknown): TaskStep[] | null {
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return null
+    }
+  }
+  if (value == null) return []
+  if (!Array.isArray(value)) return null
+  return value.every(
+    (item) => typeof item?.text === "string" && typeof item.done === "boolean" &&
+      (item.done_at == null || typeof item.done_at === "string") &&
+      (item.done_by == null || typeof item.done_by === "string"),
+  ) ? value : null
+}
+
+export function currentStep(steps: TaskStep[]): { index: number; step: TaskStep } | null {
   const index = steps.findIndex((step) => !step.done)
   return index === -1 ? null : { index, step: steps[index] }
 }
