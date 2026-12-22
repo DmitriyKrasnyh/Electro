@@ -4,7 +4,7 @@ import { ArrowLeftIcon } from "./icons"
 import { SyncIndicator } from "./SyncIndicator"
 
 interface PageHeaderProps {
-  title: string
+  title: ReactNode
   subtitle?: string
   // Куда вернуться, если страницу открыли по прямой ссылке. Без него кнопки «Назад» нет.
   backTo?: string

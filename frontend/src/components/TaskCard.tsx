@@ -31,7 +31,7 @@ export function TaskCard({ task, directories, showSystem = false, waitingOn = nu
   return (
     <Link
       to={`/tasks/${task.id}`}
-      className={`block border-2 bg-white active:bg-gray-100 ${task.blocked ? "border-red-700" : "border-gray-300"}`}
+      className={`cp-task block border-2 bg-white active:bg-gray-100 ${task.blocked ? "border-red-700" : "border-gray-300"}`}
     >
       {task.blocked && <div className="hazard h-2.5" />}
       <div className="flex">

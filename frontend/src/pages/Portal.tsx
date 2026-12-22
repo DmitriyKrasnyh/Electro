@@ -1,6 +1,6 @@
 import { readIds, saveIds } from "../lib/preferences"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
-import { DoorOpen, Map, FolderOpen, Images } from "lucide-react"
+import { Cross, DoorOpen, Map, FolderOpen, Images } from "lucide-react"
 import { Theme } from "../components/Workspace"
 import { useEffect, useState } from "react"
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router"
@@ -93,12 +93,13 @@ export default function Portal({ organization, preview }: { organization: string
   const room = rooms.find((r) => r.id === params.get("room"))
   const level = data?.floors.find((f) => f.id === floor) ?? data?.floors[0]
   const onFloor = rooms.filter((r) => r.level === level?.id)
+  const planRoom = onFloor.find((r) => r.id === params.get("inspect"))
   const labels = onFloor
     .filter((r) => r.x || r.y)
     .map((r) => ({
       ...r,
       text: r.name.split(" ")[0],
-      highlighted: false,
+      highlighted: r.id === planRoom?.id,
     }))
   const updates = data ? [...data.documents, ...data.photos].filter((a) => !seen.includes(a.file)) : []
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
@@ -147,7 +148,7 @@ export default function Portal({ organization, preview }: { organization: string
     return items.length ? (
       <div className="space-y-2">
         {items.map((r) => (
-          <button className="room" key={r.id} onClick={() => change("room", r.id)}>
+          <button className="room" key={r.id} onClick={() => change(section === "Планы" ? "inspect" : "room", r.id)}>
             <div>
               <strong>{r.name}</strong>
               <small>
@@ -163,7 +164,11 @@ export default function Portal({ organization, preview }: { organization: string
     )
   }
   return (
-    <main className="portal">
+    <main className="portal cp-portal">
+      <div className="cp-brand">
+        <Cross size={24} strokeWidth={3} />
+        ClinicPass
+      </div>
       <header>
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -261,37 +266,91 @@ export default function Portal({ organization, preview }: { organization: string
                     <Images />
                   )}
                 </span>
-                {tab}
+                {tab === "Планы" ? (
+                  <>
+                    <span className="desktop-only">Планы и схемы</span>
+                    <span className="phone-only">Планы</span>
+                  </>
+                ) : (
+                  tab
+                )}
               </button>
             ))}
           </nav>
           {section === "Планы" ? (
             <>
-              {selectFloor}
-              {level?.plan ? (
-                <div className="relative h-[60dvh] overflow-hidden rounded-xl border border-slate-300">
-                  <Media key={level.plan} bucket="plans" file={level.plan} alt={level.name}>
-                    {(url) => (
-                      <PlanViewer
-                        imageUrl={url}
-                        labels={labels}
-                        markers={[]}
-                        selectedId={null}
-                        draft={null}
-                        focus={null}
-                        onTapLabel={(id) => change("room", id)}
-                        onTapPlan={() => {}}
-                      />
-                    )}
-                  </Media>
+              <div className="portal-map">
+                <div>
+                  {selectFloor}
+                  {level?.plan ? (
+                    <div className="map-canvas relative h-[60dvh] overflow-hidden rounded-xl border border-slate-300">
+                      <Media key={level.plan} bucket="plans" file={level.plan} alt={level.name}>
+                        {(url) => (
+                          <PlanViewer
+                            imageUrl={url}
+                            floorId={level.id}
+                            labels={labels}
+                            markers={[]}
+                            selectedId={null}
+                            draft={null}
+                            focus={planRoom && (planRoom.x || planRoom.y) ? planRoom : null}
+                            onTapLabel={(id) => change("inspect", id)}
+                            onTapPlan={() => {}}
+                          />
+                        )}
+                      </Media>
+                    </div>
+                  ) : (
+                    <p>План ещё не загружен.</p>
+                  )}
                 </div>
-              ) : (
-                <p>План ещё не загружен.</p>
-              )}
-              <p>
-                На плане отмечено {labels.length} из {onFloor.length}. Нажмите номер или выберите помещение ниже.
-              </p>
-              {list(onFloor)}
+                <aside className="cp-card">
+                  {planRoom ? (
+                    <div className="passport">
+                      <div className="cp-heading">
+                        <h2>{planRoom.name}</h2>
+                        <button aria-label="Закрыть паспорт" onClick={() => change("inspect", "")}>
+                          ✕
+                        </button>
+                      </div>
+                      <small>{planRoom.floor}</small>
+                      <h3>Работы · {planRoom.works.length}</h3>
+                      {planRoom.works.map((w) => (
+                        <div key={w.id} className="cp-row">
+                          <span>
+                            {w.title}
+                            <small>{SYSTEM_LABELS[w.system]}</small>
+                          </span>
+                        </div>
+                      ))}
+                      {data.permissions?.documents !== false && (
+                        <>
+                          <h3>Документы · {planRoom.documents.length}</h3>
+                          {planRoom.documents.map((d) => (
+                            <button className="cp-row" key={d.id} onClick={() => setAsset(d)}>
+                              {d.title}
+                            </button>
+                          ))}
+                        </>
+                      )}
+                      {data.permissions?.photos !== false && planRoom.photos.length > 0 && (
+                        <>
+                          <h3>Фото · {planRoom.photos.length}</h3>
+                          {gallery(planRoom.photos, true)}
+                        </>
+                      )}
+                      <button className="btn w-full" onClick={() => change("room", planRoom.id)}>
+                        Открыть помещение
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <h2>Помещения · {onFloor.length}</h2>
+                      {list(onFloor)}
+                    </>
+                  )}
+                </aside>
+              </div>
             </>
           ) : section === "Фотографии" ? (
             gallery(data.photos, true)

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Link, NavLink, useLocation, useSearchParams } from "react-router"
 import {
-  Zap,
+  Cross,
+  Building2,
   House,
   ClipboardList,
   Map as MapIcon,
@@ -42,6 +43,7 @@ const routes: [string, string, LucideIcon, boolean?][] = [
   ["/plans", "Планы", MapIcon],
   ["/documents", "Документы", FolderOpen],
   ["/more", "Ещё", Menu],
+  ["/objects", "Объекты", Building2],
   ["/alerts", "Уведомления", Bell],
   ["/calendar", "График", CalendarDays],
   ["/warehouse", "Склад", Warehouse],
@@ -86,21 +88,36 @@ export function Workspace({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const alerts = useAlertFeed()
   const { unread } = alerts
-  if (/\/(plan|layers|print)$/.test(pathname) || pathname.startsWith("/documents/") || pathname === "/preview")
+  if (/\/(layers|print)$/.test(pathname) || pathname.startsWith("/documents/") || pathname === "/preview")
     return <>{children}</>
   return (
     <AlertContext.Provider value={alerts}>
       <div className={pathname.startsWith("/tasks/") ? "work task-flow" : "work"}>
         <aside className="rail no-print">
           <Link className="wordmark" to="/">
-            <Zap size={21} /> Electro
+            <Cross size={26} strokeWidth={3} />
+            <span>
+              ClinicPass<small>Electro · Паспорт объекта</small>
+            </span>
           </Link>
           <nav>
             {routes.map(([path, name, Icon, admin], i) =>
               admin && !user?.is_admin ? null : (
-                <NavLink end={path === "/"} key={path} to={path} className={i > 4 ? "wide-link" : ""}>
+                <NavLink
+                  end={path === "/"}
+                  key={path}
+                  to={path}
+                  className={i > 4 ? "wide-link" : path === "/plans" && pathname.endsWith("/plan") ? "active" : ""}
+                >
                   <Icon size={20} />
-                  {name}
+                  {path === "/plans" ? (
+                    <>
+                      <span className="desktop-only">Планы и схемы</span>
+                      <span className="phone-only">Планы</span>
+                    </>
+                  ) : (
+                    name
+                  )}
                   {path === "/alerts" && !!unread && <b>{unread}</b>}
                   {path === "/more" && !!unread && <i />}
                 </NavLink>
@@ -190,7 +207,7 @@ export function AllTasks() {
           </Link>
         }
       />
-      <main className="page">
+      <main className="page cp-register">
         <input
           className="field"
           type="search"
@@ -213,6 +230,14 @@ export function AllTasks() {
           </select>
           <span aria-live="polite">Задач: {tasks?.length ?? "…"}</span>
         </div>
+        {tasks && tasks.length > 0 && (
+          <div className="cp-columns">
+            <span>Задача</span>
+            <span>Статус</span>
+            <span>Расположение</span>
+            <span>Исполнитель и срок</span>
+          </div>
+        )}
         {!data && <LoadStatus error={error} onRetry={reload} />}
         {data &&
           tasks?.map((task) => (

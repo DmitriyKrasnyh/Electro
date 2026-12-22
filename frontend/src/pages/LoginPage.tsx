@@ -41,7 +41,7 @@ export default function LoginPage() {
       <div className="border-2 border-gray-950 bg-white">
         <div className="bg-gray-950 p-4 text-white">
           <h1 className="text-2xl font-bold">
-            Electro <small>2.0</small>
+            ClinicPass <small>Electro</small>
             <span className="float-right">
               <Theme />
             </span>

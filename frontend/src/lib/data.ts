@@ -1,6 +1,6 @@
 import { currentUserId } from "./auth"
 import { db, PLAN_ON_DEVICE, type LocalPhoto, type LocalPlan, type LocalSitePhoto, type OutboxItem } from "./db"
-import { NotFoundError, formatDate, hasPlanPoint, nameById } from "./format"
+import { NotFoundError, roomLabel, formatDate, hasPlanPoint, nameById } from "./format"
 import { requestSync } from "./sync"
 import {
   CABLE_STAGE_LABELS,
@@ -201,7 +201,10 @@ export async function createTask(
     await db.task_history.add(createdRow)
     await addToOutbox({
       label: `Новая задача: ${task.title}`,
-      requests: [{ method: "create", collection: "tasks", id: task.id, body: serverFields }, historyRequest(createdRow)],
+      requests: [
+        { method: "create", collection: "tasks", id: task.id, body: serverFields },
+        historyRequest(createdRow),
+      ],
     })
   })
   void requestSync()
@@ -330,20 +333,50 @@ export async function createFloor(objectId: string, name: string, order: number)
 }
 
 // Новый план сразу доступен на этом устройстве, а на сервер уходит через очередь.
-export async function uploadFloorPlan(floor: Floor, file: File): Promise<void> {
+export async function uploadFloorPlan(
+  floor: Floor,
+  file: File,
+  layout?: { points: Map<string, { x: number; y: number }>; previous: string },
+): Promise<void> {
   // Понятное имя: исходные имена файлов бывают любыми, а расширение важно для сервера.
   const extension = PLAN_FILE_TYPES[file.type]
+  const points = layout?.points
+  if (layout && floor.plan) {
+    const current = await db.plans.get(floor.id)
+    if (!current || current.fileName !== floor.plan) throw Error("Дождитесь загрузки прежнего плана.")
+    const digest = await crypto.subtle.digest("SHA-256", await current.file.arrayBuffer())
+    const hash = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("")
+    if (hash !== layout.previous) throw Error("Разметка подготовлена для другой версии плана.")
+  }
   const named = new File([file], `plan.${extension}`, { type: file.type })
   // У каждой новой версии плана свой путь: старый файл не перезаписывается, и устройства,
   // которые ещё не скачали новый, по-прежнему могут открыть прежний.
   const filePath = `${floor.id}/${newId()}.${extension}`
 
-  await db.transaction("rw", db.floors, db.plans, db.outbox, async () => {
+  await db.transaction("rw", db.floors, db.plans, db.rooms, db.outbox, async () => {
+    const requests: OutboxItem["requests"] = [
+      { method: "update", collection: "floors", id: floor.id, body: { plan: PLAN_ON_DEVICE }, filePath },
+    ]
+    if (points) {
+      if ((await db.floors.get(floor.id))?.plan !== floor.plan || floor.plan === PLAN_ON_DEVICE)
+        throw Error("Дождитесь обновления плана.")
+      const rooms = await db.rooms.filter((r) => r.floor === floor.id).toArray()
+      if (rooms.length !== points.size || new Set(rooms.map((r) => roomLabel(r.name))).size !== points.size)
+        throw Error("Список помещений отличается от плана.")
+      const updated = dateTimeForDb(new Date())
+      for (const room of rooms) {
+        const point = points.get(roomLabel(room.name))
+        if (!point) throw Error("Нет отметки для помещения " + room.name)
+        const body = { plan_x: point.x, plan_y: point.y }
+        await db.rooms.update(room.id, { ...body, updated })
+        requests.push({ method: "update", collection: "rooms", id: room.id, body })
+      }
+    }
     await db.floors.update(floor.id, { plan: PLAN_ON_DEVICE, updated: dateTimeForDb(new Date()) })
     await db.plans.put({ floor: floor.id, fileName: "", file: named })
     await addToOutbox({
       label: `План этажа: ${floor.name}`,
-      requests: [{ method: "update", collection: "floors", id: floor.id, body: { plan: PLAN_ON_DEVICE }, filePath }],
+      requests,
     })
   })
   void requestSync()
@@ -432,7 +465,11 @@ export async function renameRoom(id: string, name: string): Promise<void> {
 
 // Все линии в порядке проектного журнала и справочники для имён этажей, помещений, людей.
 export async function getCableJournal() {
-  const [lines, directories, object] = await Promise.all([db.cable_lines.toArray(), getDirectories(), getProjectObject()])
+  const [lines, directories, object] = await Promise.all([
+    db.cable_lines.toArray(),
+    getDirectories(),
+    getProjectObject(),
+  ])
   return { lines: lines.sort((a, b) => a.sort - b.sort), directories, object }
 }
 
@@ -504,7 +541,10 @@ export async function getGroundMeasurements() {
   return { measurements: measurements.sort((a, b) => b.measured_at.localeCompare(a.measured_at)), directories, object }
 }
 
-export type MeasurementFields = Pick<GroundMeasurement, "floor" | "room" | "place" | "resistance" | "norm" | "instrument" | "comment">
+export type MeasurementFields = Pick<
+  GroundMeasurement,
+  "floor" | "room" | "place" | "resistance" | "norm" | "instrument" | "comment"
+>
 
 export async function createMeasurement(objectId: string, fields: MeasurementFields): Promise<void> {
   const now = dateTimeForDb(new Date())
@@ -701,10 +741,14 @@ export function readSteps(value: unknown): TaskStep[] | null {
   if (value == null) return []
   if (!Array.isArray(value)) return null
   return value.every(
-    (item) => typeof item?.text === "string" && typeof item.done === "boolean" &&
+    (item) =>
+      typeof item?.text === "string" &&
+      typeof item.done === "boolean" &&
       (item.done_at == null || typeof item.done_at === "string") &&
       (item.done_by == null || typeof item.done_by === "string"),
-  ) ? value : null
+  )
+    ? value
+    : null
 }
 
 export function currentStep(steps: TaskStep[]): { index: number; step: TaskStep } | null {
@@ -732,7 +776,10 @@ export async function getRoomData(roomId: string) {
     db.tasks.filter((task) => task.room === roomId).toArray(),
     db.tasks.toArray(),
     db.cable_lines.filter((line) => line.room === roomId).toArray(),
-    db.site_photos.filter((photo) => photo.room === roomId).toArray().then(photosWithUrls),
+    db.site_photos
+      .filter((photo) => photo.room === roomId)
+      .toArray()
+      .then(photosWithUrls),
     db.ground_measurements.filter((item) => item.room === roomId).toArray(),
     db.panels.filter((panel) => panel.room === roomId).toArray(),
   ])

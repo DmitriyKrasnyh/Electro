@@ -29,7 +29,7 @@ import PasswordPage from "./pages/PasswordPage"
 import PricesPage from "./pages/PricesPage"
 import SnapshotPage from "./pages/SnapshotPage"
 import PlanPage from "./pages/PlanPage"
-import PlansPage from "./pages/PlansPage"
+import PlansPage, { ObjectsPage } from "./pages/PlansPage"
 import RoomPage from "./pages/RoomPage"
 import SyncPage from "./pages/SyncPage"
 import TaskCreatePage from "./pages/TaskCreatePage"
@@ -96,6 +96,7 @@ export default function App() {
           <Route path="/tasks/:id" element={<TaskDetailPage />} />
           <Route path="/tasks/:id/edit" element={<TaskEditPage />} />
           <Route path="/directories" element={<DirectoriesPage />} />
+          <Route path="/objects" element={<ObjectsPage />} />
           <Route path="/plans" element={<PlansPage />} />
           <Route path="/floors/:id/plan" element={<PlanPage />} />
           <Route path="/sync" element={<SyncPage />} />

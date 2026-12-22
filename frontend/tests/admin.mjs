@@ -19,12 +19,30 @@ const profiles = [
   { id: "a", name: "Администратор", username: "demo", is_admin: true },
   { id: "u", name: "Сотрудник", username: "viewer", viewer_org: org.name },
 ]
-const floors = [{ id: "f", object: "o", name: "Первый этаж" }]
+const floors = [
+  { id: "f", object: "o", name: "Первый этаж", plan: "level.svg", order: 1 },
+  { id: "b", name: "Второй этаж", object: "o", order: 2 },
+]
 const tables = {
   profiles,
+  rooms: [{ id: "r", floor: "f", name: "101 Холл", plan_x: 42, plan_y: 46 }],
+  plan_features: [
+    {
+      kind: "cable",
+      color: "#2570ce",
+      points: [
+        { x: 12, y: 12 },
+        { x: 12, y: 53 },
+        { x: 70, y: 53 },
+        { x: 70, y: 25 },
+      ],
+    },
+  ],
   floors,
   objects: [{ id: "o", name: "Тест" }],
-  tasks: [{ id: "t", floor: "f", title: "Монтаж", system: "electric", status: "done" }],
+  tasks: [
+    { id: "t", floor: "f", room: "r", plan_x: 70, plan_y: 25, title: "Монтаж", system: "electric", status: "done" },
+  ],
   photos: [{ id: "p", file: "p.png", task: "t", type: "after", author: "a", taken_at: now }],
 }
 const api = {
@@ -96,6 +114,11 @@ await page.route("**/*", async (r) => {
     profiles.push({ name, username: login, viewer_org: org, id: "new" })
     return r.fulfill({ json: { ok: true } })
   }
+  if (key === "level.svg")
+    return r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700"><rect width="1000" height="700" fill="white"/><path stroke="#344359" stroke-width="5" fill="none" d="M50 50H950V650H50Z M50 385H400M460 385H950M300 50V385M530 50V385M750 385V650M250 385V650M500 385V650"/></svg>',
+    })
   if (key === "p.png") return r.fulfill({ body: readFileSync("public/icons/icon-512.png"), contentType: "image/png" })
   if (url.includes("/sign/photos")) return r.fulfill({ json: [{ path: "p.png", signedURL: "/photos/p.png" }] })
   return r.fulfill({ json: api[key] ?? tables[key]?.map((t) => ({ ...t, updated: now, created: now })) ?? [] })
@@ -109,6 +132,64 @@ async function check(name) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
 }
 try {
+  await page.goto(origin)
+  await page.locator(".cp-ring").waitFor()
+  assert.equal(await page.locator(".cp-stats a").count(), 6)
+  await check("dashboard")
+  await page.setViewportSize({ width: 1366, height: 830 })
+  await check("desktop")
+  await page.locator(".cp-ring").click()
+  await page.locator(".cp-register .cp-task").first().waitFor()
+  await check("registry")
+  await page.locator('.rail a[href="/objects"]').click()
+  await page.locator(".buildings .btn").first().click()
+  await page.getByRole("application", { name: "План этажа" }).waitFor()
+  await page.locator(".map-canvas polyline").waitFor()
+  await page.locator(".map-legend summary").click()
+  await check("plan")
+  await page.getByLabel("Кабельные трассы").uncheck()
+  await page.locator(".map-canvas polyline").waitFor({ state: "detached" })
+  await page.getByLabel("Кабельные трассы").check()
+  await page.getByLabel("Электрика", { exact: true }).uncheck()
+  await page
+    .locator(".map-canvas [data-blocked],.map-canvas button[data-selected]")
+    .first()
+    .waitFor({ state: "detached" })
+  await page.getByLabel("Электрика", { exact: true }).check()
+  await page.locator(".map-canvas button[data-selected]").first().waitFor()
+  await page.locator(".cp-rooms button").first().click()
+  await page.locator(".room-code img").waitFor()
+  await page.locator(".selected-room polygon").first().waitFor()
+  await check("passport")
+  const contour = page.locator(".selected-room polygon").first()
+  await page
+    .getByLabel("Загрузить контуры")
+    .setInputFiles({
+      name: "room.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          f: { width: 1000, top: 0, height: 700, rooms: { 101: [300, 50, 530, 50, 530, 385, 300, 385] } },
+        }),
+      ),
+    })
+  await page.getByText("Контуры сохранены в этом браузере").waitFor()
+  assert.match(await contour.getAttribute("points"), /^30,/)
+  await page.getByRole("button", { name: "Приблизить" }).click()
+  assert.match(await contour.getAttribute("points"), /^30,/)
+
+  await page.locator(".passport nav button").last().click()
+  await page.locator(".room-photos img").waitFor()
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.getByLabel("Закрыть паспорт").click()
+  await page.locator(".cp-rooms button").first().click()
+  await page.locator(".room-code img").waitFor()
+  assert.equal(await page.locator(".map-legend[open]").count(), 0)
+  await check("phone-plan")
+  assert.match(await contour.getAttribute("points"), /^30,/)
+  await page.getByLabel("Этаж", { exact: true }).selectOption("b")
+  await page.getByText("Для этого этажа план не загружен.").waitFor()
+  await page.setViewportSize({ width: 320, height: 700 })
   await page.goto(origin + "admin")
   await page.locator(".admin-list button").first().waitFor()
   await check("people")
@@ -120,6 +201,7 @@ try {
   await page.locator(".admin-list button").nth(1).waitFor()
   assert.equal(await page.locator(".admin-list button").count(), 2)
   await click("Организации")
+  await page.getByRole("heading", { name: "Организации" }).waitFor()
   await page.getByLabel("Поиск", { exact: true }).fill("Управ")
   await page.getByText("Их кабинет").waitFor()
   await check("org")
@@ -185,6 +267,7 @@ try {
   await page.getByText("Вернуть записи").waitFor()
   await check("recovery")
   await click("Организации")
+  await page.getByRole("heading", { name: "Организации" }).waitFor()
   await click("Добавить")
   await page.getByLabel("Название организации").fill("Тестовая")
   await click("Создать")

@@ -8,6 +8,7 @@ import { startSync } from "./lib/sync"
 import "./index.css"
 import "./workspace.css"
 import "./phone.css"
+import "./clinic.css"
 
 // Прокрутку при возврате восстанавливаем сами, см. hooks/useRestoreScroll.ts.
 window.history.scrollRestoration = "manual"

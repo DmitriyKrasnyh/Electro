@@ -164,7 +164,7 @@
     flex-direction: column;
     position: fixed;
     inset: 0 auto 0 0;
-    width: 245px;
+    width: 220px;
     border-right: 1px solid var(--line);
     background: var(--bg);
     color: var(--muted);
@@ -224,11 +224,11 @@
     border-top: 1px solid var(--line);
   }
   .work-content {
-    padding-left: 245px;
+    padding-left: 220px;
     padding-bottom: 24px;
   }
   .work-content .fixed.bottom-0.inset-x-0:not(.inset-0) {
-    left: 245px;
+    left: 220px;
     background: var(--surface);
     border: 0;
     box-shadow: 0 -1px 5px #112b400f;

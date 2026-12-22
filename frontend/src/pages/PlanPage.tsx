@@ -1,4 +1,9 @@
-import { useState } from "react"
+import { importOutlines } from "../lib/roomOutline"
+import { useCurrentUser } from "../lib/auth"
+import { RoomPassport } from "../components/RoomPassport"
+import { useCablePaths } from "../hooks/useCablePaths"
+import { Download, Layers3, Zap, Camera, KeyRound, Siren, Network, LayoutGrid, Plug } from "lucide-react"
+import { useRef, useState } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
@@ -13,18 +18,46 @@ import { hasPlanPoint, nameById, roomLabel } from "../lib/format"
 import { useSyncState } from "../lib/sync"
 import { SYSTEM_LABELS, TASK_SYSTEMS, isTaskSystem } from "../types"
 
+const icons = {
+  electric: Zap,
+  video: Camera,
+  skud: KeyRound,
+  emergency_light: Siren,
+  scs: Network,
+  panels: LayoutGrid,
+  grounding: Plug,
+}
+const colors = {
+  skud: "#7c48c6",
+  video: "#1671df",
+  emergency_light: "#d73b49",
+  scs: "#099a88",
+  electric: "#df8707",
+  panels: "#475c87",
+  grounding: "#58a03a",
+}
 // План этажа. Режимы задаются адресом страницы:
 // ?task=ID показать точку задачи, ?place=ID поставить точку существующей задаче,
 // ?room=ID указать, где помещение, ?showRoom=ID показать помещение (из кабельного журнала).
 export default function PlanPage() {
   const { id = "" } = useParams()
+  return <FloorPlan key={id} id={id} />
+}
+function FloorPlan({ id }: { id: string }) {
   const navigate = useNavigate()
+  const [muted, mute] = useState<string[]>([])
+  const admin = useCurrentUser()?.is_admin
+  const [importResult, setResult] = useState("")
+  const legend = useRef<HTMLDetailsElement>(null)
+  const [routes, showRoutes] = useState(true)
+  const [numbers, showNumbers] = useState(true)
   const [params, setParams] = useSearchParams()
   const { online } = useSyncState()
 
   const { data, error, reload } = useLoad(() => getPlanData(id), [id])
   const { url, failed } = usePlanImage(data?.plan)
 
+  const paths = useCablePaths(id, data?.floor.plan)
   const [selectedId, setSelectedId] = useState(params.get("task"))
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -32,7 +65,7 @@ export default function PlanPage() {
   const placeId = params.get("place")
   const placeRoomId = params.get("room")
   const showRoomId = params.get("showRoom")
-  const backTo = placeId ? `/tasks/${placeId}` : placeRoomId ? "/directories" : "/plans"
+  const backTo = placeId ? `/tasks/${placeId}` : placeRoomId ? "/directories" : "/objects"
   const backFromPlacing = useGoBack(backTo)
 
   const system = params.get("system") ?? ""
@@ -80,7 +113,13 @@ export default function PlanPage() {
         : null
 
   const markers = tasks
-    .filter((task) => hasPlanPoint(task) && (!system || task.system === system) && task.id !== placeId)
+    .filter(
+      (task) =>
+        hasPlanPoint(task) &&
+        !muted.includes(task.system) &&
+        (!system || task.system === system) &&
+        task.id !== placeId,
+    )
     .map((task) => ({
       id: task.id,
       x: task.plan_x,
@@ -88,6 +127,8 @@ export default function PlanPage() {
       title: task.title,
       status: task.status,
       blocked: task.blocked,
+      color: colors[task.system],
+      icon: icons[task.system],
     }))
 
   function handleTapMarker(taskId: string) {
@@ -106,6 +147,8 @@ export default function PlanPage() {
 
   // Нажали на номер помещения: подсвечиваем его и показываем ссылку на экран помещения.
   function showRoom(roomId: string) {
+    if (legend.current && window.matchMedia("(max-width:980px)").matches) legend.current.open = false
+    showNumbers(true)
     setSelectedId(null)
     setDraft(null)
     setParams(
@@ -119,6 +162,7 @@ export default function PlanPage() {
   }
 
   function setSystem(value: string) {
+    mute([])
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
@@ -196,25 +240,137 @@ export default function PlanPage() {
   }
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="cp-plan flex h-dvh flex-col">
       <PageHeader
-        title={data?.floor.name ?? "План этажа"}
+        title={
+          <>
+            <span className="desktop-only">Планы и схемы</span>
+            <span className="phone-only">Планы</span>
+          </>
+        }
         backTo={backTo}
         right={
-          <Link className="btn btn-header" to={`/floors/${id}/layers`}>
-            Слои
-          </Link>
+          <>
+            {data?.plan && (
+              <button
+                className="btn btn-header download-plan"
+                aria-label="Скачать план"
+                onClick={() => {
+                  if (!data.plan) return
+                  const link = document.createElement("a")
+                  link.href = URL.createObjectURL(data.plan.file)
+                  link.download =
+                    data.floor.name +
+                    "." +
+                    (data.plan.file.type === "application/pdf" ? "pdf" : data.plan.fileName.split(".").pop())
+                  link.click()
+                  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+                }}
+              >
+                <Download size={18} />
+              </button>
+            )}
+            <Link className="btn btn-header" to={`/floors/${id}/layers`}>
+              <Layers3 size={17} /> Слои
+            </Link>
+          </>
         }
       />
 
-      <main className="relative min-h-0 flex-1 bg-gray-300">
+      <div className="map-toolbar">
+        {data && !placing && (
+          <select
+            className="field"
+            aria-label="Этаж"
+            value={id}
+            onChange={(e) => navigate("/floors/" + e.target.value + "/plan", { replace: true })}
+          >
+            {data.directories.floors
+              .filter((f) => f.object === data.floor.object)
+              .map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+          </select>
+        )}
+        {placing && <b>{data?.floor.name}</b>}
+        <nav aria-label="Инженерные системы">
+          <button aria-pressed={!system} onClick={() => setSystem("")}>
+            План этажа
+          </button>
+          {TASK_SYSTEMS.map((k) => (
+            <button key={k} aria-pressed={system === k} onClick={() => setSystem(k)}>
+              <i style={{ background: colors[k] }} />
+              {SYSTEM_LABELS[k]}
+            </button>
+          ))}
+        </nav>
+      </div>
+      <main className="map-canvas relative min-h-0 flex-1 bg-gray-300">
+        {url && (
+          <details className="map-legend" ref={legend}>
+            <summary>Слои плана</summary>
+            <label>
+              <input type="checkbox" checked={numbers} onChange={() => showNumbers(!numbers)} />
+              Помещения
+            </label>
+            {paths.length > 0 && (
+              <label>
+                <input type="checkbox" checked={routes} onChange={() => showRoutes(!routes)} />
+                Кабельные трассы
+              </label>
+            )}
+            {TASK_SYSTEMS.filter((k) => !system || system === k).map((k) => (
+              <label key={k}>
+                <input
+                  type="checkbox"
+                  style={{ accentColor: colors[k] }}
+                  checked={!muted.includes(k)}
+                  onChange={() => {
+                    mute((prev) => (prev.includes(k) ? prev.filter((v) => v !== k) : [...prev, k]))
+                    if (selectedTask?.system === k) setSelectedId(null)
+                  }}
+                />
+                {SYSTEM_LABELS[k]}
+              </label>
+            ))}
+            {admin && (
+              <>
+                <label className="outline-import">
+                  Загрузить контуры
+                  <input
+                    className="sr-only"
+                    type="file"
+                    accept=".json"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ""
+                      if (!file) return
+                      try {
+                        if (file.size > 1000000) throw Error()
+                        importOutlines(await file.text(), id)
+                        setResult("Контуры сохранены в этом браузере")
+                      } catch {
+                        setResult("Не удалось загрузить контуры для этажа")
+                      }
+                    }}
+                  />
+                </label>
+                {importResult && <p role="status">{importResult}</p>}
+              </>
+            )}
+          </details>
+        )}
         {url ? (
           <PlanViewer
             // Новый файл плана: начинаем показ заново.
             key={url}
             imageUrl={url}
+            floorId={placing ? undefined : id}
             markers={markers}
-            labels={labels}
+            labels={numbers ? labels : []}
+            paths={routes ? paths : []}
             selectedId={selectedId}
             draft={draft}
             focus={focus}
@@ -228,11 +384,17 @@ export default function PlanPage() {
         )}
       </main>
 
-      {data && url && (
-        <div className="border-t-2 border-gray-950 bg-white p-2">
+      {data && (url || !placing) && (
+        <div
+          key={shownRoom?.id ?? selectedId ?? "list"}
+          className="cp-inspector border-t-2 border-gray-950 bg-white p-2"
+        >
           {/* Минимальная высота одна для всех режимов: иначе план подпрыгивал бы при каждом нажатии.
               На низком экране (телефон повёрнут) её нет: там каждый пиксель нужен самому плану. */}
           <div className="mx-auto max-w-3xl space-y-2 [@media(min-height:500px)]:min-h-34">
+            <h2 className="cp-plan-title">
+              {selectedTask ? "Задача на плане" : shownRoom ? "Паспорт помещения" : "План этажа"}
+            </h2>
             {placeRoomId ? (
               <>
                 <p className="leading-snug font-semibold break-words">
@@ -312,20 +474,18 @@ export default function PlanPage() {
                   </button>
                 </div>
               </>
+            ) : shownRoom ? (
+              <RoomPassport
+                key={shownRoom.id}
+                room={shownRoom}
+                close={() => {
+                  const next = new URLSearchParams(params)
+                  next.delete("showRoom")
+                  setParams(next, { replace: true })
+                }}
+              />
             ) : (
               <>
-                {shownRoom && (
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="min-w-0 leading-snug font-semibold break-words">
-                      {hasPlanPoint(shownRoom)
-                        ? `Помещение ${shownRoom.name}`
-                        : `Помещение ${shownRoom.name} ещё не указано на плане`}
-                    </p>
-                    <Link to={`/rooms/${shownRoom.id}`} className="btn btn-primary shrink-0 px-3">
-                      Открыть
-                    </Link>
-                  </div>
-                )}
                 {labels.some((label) => label.progress) && (
                   // Расшифровка цветов номеров помещений. На низком экране прячем: там место нужно плану.
                   <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-800 [@media(max-height:499px)]:hidden">
@@ -335,24 +495,27 @@ export default function PlanPage() {
                     <Swatch progress="done" text="всё в подрозетниках" />
                   </p>
                 )}
-                <p className="text-base leading-snug text-gray-800 [@media(max-height:499px)]:hidden">
-                  Нажмите на план: новая задача. На точку: её карточка.
-                  {(data.plan?.pages ?? 1) > 1 && ` В файле страниц: ${data.plan?.pages}, показана первая.`}
-                </p>
-                <select
-                  className="field"
-                  aria-label="Показывать систему"
-                  value={system}
-                  onChange={(event) => setSystem(event.target.value)}
-                >
-                  <option value="">Все системы</option>
-                  {TASK_SYSTEMS.map((value) => (
-                    <option key={value} value={value}>
-                      {SYSTEM_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
+                {url && (
+                  <p className="text-base leading-snug text-gray-800 [@media(max-height:499px)]:hidden">
+                    Нажмите на план: новая задача. На точку: её карточка.
+                    {(data.plan?.pages ?? 1) > 1 && ` В файле страниц: ${data.plan?.pages}, показана первая.`}
+                  </p>
+                )}
+                <Link to="/directories" className="manage-plan">
+                  Этажи и загрузка планов
+                </Link>
               </>
+            )}
+            {!placing && !draft && !selectedTask && !shownRoom && (
+              <div className="cp-rooms">
+                <h3>Помещения · {floorRooms.length}</h3>
+                {floorRooms.map((r) => (
+                  <button key={r.id} onClick={() => showRoom(r.id)}>
+                    {r.name}
+                    <span>{tasks.filter((t) => t.room === r.id).length} зад.</span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         </div>

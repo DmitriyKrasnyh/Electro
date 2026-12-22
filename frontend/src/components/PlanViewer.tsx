@@ -1,9 +1,13 @@
+import { detectOutline, savedOutline, readPlanLayout } from "../lib/roomOutline"
+import type { LucideIcon } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react"
 import { STATUS_STYLES } from "../lib/format"
 import { STATUS_LABELS, type TaskStatus } from "../types"
 import { FitScreenIcon, PlusIcon } from "./icons"
 
 export interface PlanMarker {
+  icon?: LucideIcon
+  color?: string
   id: string
   x: number // проценты от ширины плана
   y: number // проценты от высоты плана
@@ -34,6 +38,7 @@ export const PROGRESS_STYLES: Record<CableProgress, string> = {
 }
 
 interface PlanViewerProps {
+  floorId?: string
   imageUrl: string
   paths?: { points: { x: number; y: number }[]; color: string; thickness?: number }[]
   markers: PlanMarker[]
@@ -60,6 +65,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 // Положение меняем напрямую в стиле, без перерисовки React: так жест идёт плавно даже на слабом телефоне.
 export function PlanViewer({
   imageUrl,
+  floorId,
   markers,
   paths = [],
   labels = [],
@@ -74,6 +80,43 @@ export function PlanViewer({
   const contentRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
 
+  const planImage = useRef<HTMLImageElement>(null)
+  const selectedRoom = floorId && !selectedId && !draft ? labels.find((l) => l.highlighted) : undefined
+  const [layout, setLayout] = useState<Awaited<ReturnType<typeof readPlanLayout>>>()
+  useEffect(() => {
+    setLayout(undefined)
+    if (!floorId || !imageUrl.startsWith("blob:")) return
+    const controller = new AbortController()
+    void fetch(imageUrl, { signal: controller.signal })
+      .then((r) => r.blob())
+      .then((file) => readPlanLayout(file, floorId))
+      .then((result) => {
+        if (!controller.signal.aborted) setLayout(result)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [floorId, imageUrl])
+  const [outline, setOutline] = useState("")
+  useLayoutEffect(() => {
+    function draw() {
+      const img = planImage.current
+      if (!selectedRoom || !img || !floorId || !size) {
+        setOutline("")
+        return
+      }
+      try {
+        const polygon =
+          savedOutline(floorId, selectedRoom, size.width / size.height, layout?.shape) ??
+          detectOutline(img, selectedRoom)
+        setOutline(polygon?.map((p) => p.x + "," + p.y).join(" ") ?? "")
+      } catch {
+        setOutline("")
+      }
+    }
+    draw()
+    window.addEventListener("room-outlines", draw)
+    return () => window.removeEventListener("room-outlines", draw)
+  }, [layout, floorId, size, selectedRoom?.id, selectedRoom?.text, selectedRoom?.x, selectedRoom?.y])
   const view = useRef({ x: 0, y: 0, scale: 1 })
   const fitted = useRef(true) // план показан во весь экран, пользователь его не двигал
   const pointers = useRef(new Map<number, { x: number; y: number }>())
@@ -104,11 +147,22 @@ export function PlanViewer({
     contentRef.current.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
     // Точки остаются одного размера на экране при любом масштабе.
     contentRef.current.style.setProperty("--marker-scale", String(1 / scale))
+    // На общем виде плотные номера соседних санузлов иначе перекрывают друг друга.
+    const factor = layout ? Math.min(1, Math.max(0.52, width / 1050)) : 1
+    contentRef.current.style.setProperty("--label-scale", String(factor / scale))
   }
 
   function showWholePlan() {
     fitted.current = true
-    applyView({ x: 0, y: 0, scale: fitScale() })
+    const bounds = layout?.bounds
+    if (!bounds) return applyView({ x: 0, y: 0, scale: fitScale() })
+    const box = containerSize()
+    const scale = Math.min(box.width / bounds.width, box.height / bounds.height)
+    applyView({
+      x: (box.width - bounds.width * scale) / 2 - bounds.x * scale,
+      y: (box.height - bounds.height * scale) / 2 - bounds.y * scale,
+      scale,
+    })
   }
 
   function zoomAround(centerX: number, centerY: number, factor: number) {
@@ -132,7 +186,7 @@ export function PlanViewer({
     if (focus) {
       fitted.current = false
       const box = containerSize()
-      const scale = fitScale() * FOCUS_ZOOM
+      const scale = fitScale() * (box.width > 600 ? 1.45 : FOCUS_ZOOM) * (layout ? size.width / layout.bounds.width : 1)
       applyView({
         x: box.width / 2 - (focus.x / 100) * size.width * scale,
         y: box.height / 2 - (focus.y / 100) * size.height * scale,
@@ -141,7 +195,7 @@ export function PlanViewer({
     } else {
       showWholePlan()
     }
-  }, [size])
+  }, [size, layout, focus?.x, focus?.y])
 
   // Экран повернули или изменилась нижняя панель: план должен остаться на месте.
   useEffect(() => {
@@ -152,7 +206,7 @@ export function PlanViewer({
     })
     observer.observe(containerRef.current)
     return () => observer.disconnect()
-  }, [size])
+  }, [size, layout])
 
   function positionOf(event: { clientX: number; clientY: number }) {
     const rect = containerRef.current!.getBoundingClientRect()
@@ -289,6 +343,7 @@ export function PlanViewer({
           style={size ? { width: size.width, height: size.height } : undefined}
         >
           <img
+            ref={planImage}
             src={imageUrl}
             alt="План этажа"
             draggable={false}
@@ -297,12 +352,32 @@ export function PlanViewer({
             }
             className={`pointer-events-none block max-w-none bg-white ${size ? "h-full w-full" : "invisible"}`}
           />
-          {size && paths.length > 0 && (
+          {size && (outline || paths.length > 0) && (
             <svg
               className="pointer-events-none absolute inset-0 h-full w-full"
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
             >
+              {outline && (
+                <g className="selected-room" strokeLinejoin="round" aria-hidden="true">
+                  <polygon
+                    points={outline}
+                    stroke="white"
+                    strokeOpacity=".85"
+                    strokeWidth="5"
+                    vectorEffect="non-scaling-stroke"
+                    fill="#2088ff"
+                    fillOpacity=".22"
+                  />
+                  <polygon
+                    points={outline}
+                    stroke="#0967e8"
+                    strokeWidth="2.7"
+                    vectorEffect="non-scaling-stroke"
+                    fill="none"
+                  />
+                </g>
+              )}
               {paths.map((path, i) => (
                 <polyline
                   key={i}
@@ -321,11 +396,14 @@ export function PlanViewer({
             labels.map((label) => (
               <span
                 key={label.id}
+                data-selected={label.highlighted}
                 aria-hidden="true"
                 style={{
                   left: `${label.x}%`,
                   top: `${label.y}%`,
-                  transform: "translate(-50%, -50%) scale(var(--marker-scale, 1))",
+                  transform: label.highlighted
+                    ? "translate(-50%, -50%) scale(var(--marker-scale, 1))"
+                    : "translate(-50%, -50%) scale(var(--label-scale, 1))",
                 }}
                 className={`pointer-events-none absolute border-2 border-gray-950 px-1 leading-tight font-bold whitespace-nowrap ${
                   label.color ?? (label.progress ? PROGRESS_STYLES[label.progress] : "bg-white/90 text-gray-950")
@@ -339,10 +417,13 @@ export function PlanViewer({
               // Нажатие считается в handleTap, а кнопка нужна для клавиатуры и программ чтения с экрана.
               <button
                 key={marker.id}
+                data-blocked={marker.blocked}
+                data-selected={marker.id === selectedId}
                 type="button"
                 aria-label={`${marker.title}. ${STATUS_LABELS[marker.status]}${marker.blocked ? ", заблокировано" : ""}`}
                 onClick={() => onTapMarker?.(marker.id)}
                 style={{
+                  backgroundColor: marker.color,
                   left: `${marker.x}%`,
                   top: `${marker.y}%`,
                   transform: "translate(-50%, -50%) scale(var(--marker-scale, 1))",
@@ -350,7 +431,9 @@ export function PlanViewer({
                 className={`pointer-events-none absolute block rounded-full border-2 border-white ${STATUS_STYLES[marker.status].bar} ${
                   marker.id === selectedId ? "z-10 h-10 w-10" : "h-7 w-7"
                 } ${marker.blocked ? "ring-4 ring-red-600" : marker.id === selectedId ? "ring-4 ring-gray-950" : "ring-2 ring-gray-950"}`}
-              />
+              >
+                {marker.icon && <marker.icon size={16} color="white" strokeWidth={2.5} />}
+              </button>
             ))}
           {size && draft && (
             <span
@@ -370,7 +453,7 @@ export function PlanViewer({
       {/* Кнопки масштаба: щипком в перчатках работать трудно. В ряд внизу, а не столбиком
           сбоку: чертежи обычно горизонтальные, и на телефоне над и под ними есть свободное место. */}
       {size && (
-        <div className="absolute right-2 bottom-2 z-10 flex gap-2">
+        <div className="map-zoom absolute right-2 bottom-2 z-10 flex gap-2">
           <button type="button" className="btn w-14 px-0" aria-label="Приблизить" onClick={() => zoomWithButton(1.6)}>
             <PlusIcon />
           </button>

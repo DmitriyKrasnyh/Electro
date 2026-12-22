@@ -1,41 +1,54 @@
 import { Overview } from "../components/Overview"
 import { Theme } from "../components/Workspace"
-import { Bell } from "lucide-react"
+import { Bell, Building2, Search, LogOut } from "lucide-react"
 import { useAlerts } from "../lib/alerts"
 import { Link } from "react-router"
 import { GlobalSearch } from "../components/GlobalSearch"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { QuickAddButton } from "../components/QuickAddButton"
-import { SystemCard } from "../components/SystemCard"
+
 import { TaskCard } from "../components/TaskCard"
 import { useLoad } from "../hooks/useLoad"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
 import { logout, useCurrentUser } from "../lib/auth"
 import { db } from "../lib/db"
-import { getDirectories, getTasks, waitingOn, type Directories } from "../lib/data"
+import { getProjectObject, getDirectories, getTasks, waitingOn, type Directories } from "../lib/data"
 import { sortTasks } from "../lib/format"
 import { useInstallPrompt } from "../lib/install"
-import { TASK_SYSTEMS, type Task } from "../types"
+import { type Task } from "../types"
 
 export default function HomePage() {
   const user = useCurrentUser()
   const { unread } = useAlerts()
   const install = useInstallPrompt()
   const { data, error, reload } = useLoad(async () => {
-    const [tasks, directories, cableLines, panels] = await Promise.all([
+    const [tasks, directories, cableLines, panels, project, documents, photos] = await Promise.all([
       getTasks(),
       getDirectories(),
       db.cable_lines.toArray(),
       db.panels.toArray(),
+      getProjectObject(),
+      db.documents.toArray(),
+      db.site_photos.count(),
     ])
-    return { tasks, directories, cableLines, panels, tasksById: new Map(tasks.map((task) => [task.id, task])) }
+    documents.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""))
+    return {
+      project,
+      documents,
+      photos,
+      tasks,
+      directories,
+      cableLines,
+      panels,
+      tasksById: new Map(tasks.map((task) => [task.id, task])),
+    }
   }, [])
 
   useRestoreScroll(Boolean(data))
 
   async function handleLogout() {
-    if (!window.confirm("Выйти из Electro на этом устройстве?")) return
+    if (!window.confirm("Выйти из ClinicPass на этом устройстве?")) return
     const unsent = await logout()
     if (unsent > 0) {
       window.alert(
@@ -48,7 +61,12 @@ export default function HomePage() {
   return (
     <>
       <PageHeader
-        title="Electro"
+        title={
+          <>
+            <span className="phone-only">ClinicPass</span>
+            <span className="desktop-only">Обзор объекта</span>
+          </>
+        }
         subtitle={user?.name}
         right={
           <>
@@ -56,9 +74,22 @@ export default function HomePage() {
               <Bell size={19} />
               {unread > 0 && <b>{unread}</b>}
             </Link>
+            <div className="cp-profile">
+              <b>{user?.name?.slice(0, 1)}</b>
+              <div>
+                {user?.name}
+                <small>{user?.is_admin ? "Администратор" : "Монтажник"}</small>
+              </div>
+            </div>
             <Theme />
-            <button type="button" className="btn btn-header" onClick={() => void handleLogout()}>
-              Выйти
+            <button
+              type="button"
+              className="btn btn-header cp-logout"
+              aria-label="Выйти"
+              onClick={() => void handleLogout()}
+            >
+              <LogOut size={18} />
+              <span>Выйти</span>
             </button>
           </>
         }
@@ -68,7 +99,47 @@ export default function HomePage() {
           <LoadStatus error={error} onRetry={reload} />
         ) : (
           <>
-            <Overview tasks={data.tasks} />
+            <div className="cp-top">
+              <div className="cp-object">
+                <Building2 />
+                <div>
+                  <h2>{data.project?.name || "Электромонтаж"}</h2>
+                  <span>
+                    Этажей · {data.directories.floors.length}　 Помещений · {data.directories.rooms.length}
+                  </span>
+                </div>
+              </div>
+              <div className="tools-row">
+                <Search className="cp-search" size={17} />
+                <GlobalSearch
+                  tasks={data.tasks}
+                  cableLines={data.cableLines}
+                  panels={data.panels}
+                  directories={data.directories}
+                />
+                <QuickAddButton />
+              </div>
+            </div>
+            <nav className="cp-tabs" aria-label="Разделы объекта">
+              <Link to="/" aria-current="page">
+                Обзор
+              </Link>
+              <Link to="/tasks?filter=Мои">
+                Мои задачи · {data.tasks.filter((t) => t.assignee === user?.id && t.status !== "done").length}
+              </Link>
+              <Link to="/objects">Объекты</Link>
+              <Link to="/directories">Помещения</Link>
+              <Link to="/documents">Документация</Link>
+              <Link to="/plans">Планы и схемы</Link>
+              <Link to="/tasks?filter=Блокировки">Блокировки</Link>
+            </nav>
+            <Overview
+              tasks={data.tasks}
+              directories={data.directories}
+              documents={data.documents}
+              photos={data.photos}
+              panelCount={data.panels.length}
+            />
             {user?.is_admin && (
               <nav className="admin-quick" aria-label="Администратор">
                 <Link to="/admin">Пользователи</Link>
@@ -76,58 +147,24 @@ export default function HomePage() {
                 <Link to="/preview">Предпросмотр</Link>
               </nav>
             )}
-            <div className="tools-row">
-              <GlobalSearch
-                tasks={data.tasks}
-                cableLines={data.cableLines}
-                panels={data.panels}
+            <div className="cp-personal">
+              <TaskSection
+                title="Мои задачи"
+                emptyText="Открытых задач на вас нет."
+                // Сданные задачи здесь только мешали бы, они остаются в списках систем.
+                tasks={data.tasks.filter((task) => task.assignee === user?.id && task.status !== "done")}
                 directories={data.directories}
+                tasksById={data.tasksById}
               />
-              <QuickAddButton />
+              <TaskSection
+                title="Заблокировано"
+                emptyText="Заблокированных задач нет."
+                tasks={data.tasks.filter((task) => task.blocked && task.status !== "done")}
+                directories={data.directories}
+                tasksById={data.tasksById}
+              />
             </div>
-
-            <nav className="phone-only home-quick" aria-label="Быстрый доступ">
-              <Link to="/tasks?filter=Мои">
-                Мои задачи · {data.tasks.filter((task) => task.assignee === user?.id && task.status !== "done").length}
-              </Link>
-              <Link to="/documents">Документы</Link>
-            </nav>
-            <section className="systems">
-              <div className="system-row system-head">
-                <h2>Система</h2>
-                <span>Всего</span>
-                <span>Сдано</span>
-                <span>Блок.</span>
-              </div>
-              {TASK_SYSTEMS.map((system) => (
-                <SystemCard key={system} system={system} tasks={data.tasks.filter((task) => task.system === system)} />
-              ))}
-            </section>
-
-            <nav className="shortcuts">
-              <Link to="/calendar">График</Link>
-              <Link to="/warehouse">Склад</Link>
-              <Link to="/labels">Этикетки</Link>
-              <Link to="/reports">Отчёты</Link>
-            </nav>
-            <TaskSection
-              title="Мои задачи"
-              emptyText="Открытых задач на вас нет."
-              // Сданные задачи здесь только мешали бы, они остаются в списках систем.
-              tasks={data.tasks.filter((task) => task.assignee === user?.id && task.status !== "done")}
-              directories={data.directories}
-              tasksById={data.tasksById}
-            />
-            <TaskSection
-              title="Заблокировано"
-              emptyText="Заблокированных задач нет."
-              tasks={data.tasks.filter((task) => task.blocked && task.status !== "done")}
-              directories={data.directories}
-              tasksById={data.tasksById}
-            />
-
             <div className="home-links">
-              <Link to="/more">Все разделы</Link>
               {install && (
                 <button type="button" className="btn w-full" onClick={install}>
                   Установить на экран телефона

@@ -1,48 +1,82 @@
-import { Link } from "react-router"
+import { Link, Navigate, useSearchParams } from "react-router"
+import { Building2, Map, ChevronRight } from "lucide-react"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
 import { useLoad } from "../hooks/useLoad"
-import { getDirectories, getTasks } from "../lib/data"
-import { hasPlanPoint } from "../lib/format"
+import { getDirectories } from "../lib/data"
+import { db } from "../lib/db"
 
-// Список этажей: отсюда открываются планы.
-export default function PlansPage() {
-  const { data, error, reload } = useLoad(async () => {
-    const [directories, tasks] = await Promise.all([getDirectories(), getTasks()])
-    return { floors: directories.floors, tasks }
+function useBuildings() {
+  return useLoad(async () => {
+    const [objects, { floors, rooms }] = await Promise.all([db.objects.orderBy("created").toArray(), getDirectories()])
+    return { objects, floors, rooms }
   }, [])
+}
 
+export function ObjectsPage() {
+  const { data, error, reload } = useBuildings()
   return (
     <>
-      <PageHeader title="Планы этажей" backTo="/" />
-      <main className="page">
+      <PageHeader title="Объекты" backTo="/" />
+      <main className="page buildings">
         {!data ? (
           <LoadStatus error={error} onRetry={reload} />
-        ) : (
-          <>
-            {data.floors.length === 0 && <p className="text-gray-700">Этажей пока нет.</p>}
-            <div className="space-y-3">
-              {data.floors.map((floor) =>
-                floor.plan ? (
-                  <Link key={floor.id} to={`/floors/${floor.id}/plan`} className="panel block active:bg-gray-200">
-                    <span className="block text-xl font-bold break-words">{floor.name}</span>
-                    <span className="block text-base text-gray-700">
-                      Точек на плане:{" "}
-                      {data.tasks.filter((task) => task.floor === floor.id && hasPlanPoint(task)).length}
+        ) : data.objects.length ? (
+          data.objects.map((o) => {
+            const floors = data.floors.filter((f) => f.object === o.id)
+            const count = data.rooms.filter((r) => floors.some((f) => r.floor === f.id)).length
+            return (
+              <article key={o.id} className="cp-card">
+                <div className="cp-object">
+                  <Building2 />
+                  <div>
+                    <h2>{o.name}</h2>
+                    <span>
+                      Этажей · {floors.length}　Помещений · {count}
                     </span>
-                  </Link>
-                ) : (
-                  <div key={floor.id} className="panel">
-                    <span className="block text-xl font-bold break-words">{floor.name}</span>
-                    <span className="block text-base text-gray-700">План не загружен</span>
                   </div>
-                ),
-              )}
-            </div>
-            <Link to="/directories" className="btn w-full">
-              Загрузить планы
+                </div>
+                <Link className="btn btn-primary" to={"/plans?object=" + o.id}>
+                  <Map size={17} /> Планы и схемы
+                </Link>
+                {floors.map((f) => (
+                  <Link className="cp-row" key={f.id} to={"/floors/" + f.id + "/plan"}>
+                    <span>{f.name}</span>
+                    <small>{f.plan ? "Открыть план" : "Нет плана"}</small>
+                    <ChevronRight size={16} />
+                  </Link>
+                ))}
+              </article>
+            )
+          })
+        ) : (
+          <p>Доступных объектов пока нет.</p>
+        )}
+      </main>
+    </>
+  )
+}
+
+export default function PlansPage() {
+  const { data, error, reload } = useBuildings()
+  const [params] = useSearchParams()
+  const object = params.get("object")
+  const floors = data?.floors.filter((f) => !object || f.object === object) ?? []
+  const first = floors.find((f) => f.plan) ?? floors[0]
+  if (first) return <Navigate replace to={"/floors/" + first.id + "/plan"} />
+  return (
+    <>
+      <PageHeader title="Планы и схемы" backTo="/objects" />
+      <main className="page">
+        {data ? (
+          <>
+            <p>Этажей пока нет.</p>
+            <Link className="btn" to="/directories">
+              Этажи и помещения
             </Link>
           </>
+        ) : (
+          <LoadStatus error={error} onRetry={reload} />
         )}
       </main>
     </>

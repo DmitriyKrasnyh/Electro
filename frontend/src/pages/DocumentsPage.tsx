@@ -18,7 +18,7 @@ export default function DocumentsPage() {
   return (
     <>
       <PageHeader title="Документы" backTo="/" />
-      <main className="page">
+      <main className="page cp-files">
         {!documents ? (
           <LoadStatus error={error} onRetry={reload} />
         ) : (

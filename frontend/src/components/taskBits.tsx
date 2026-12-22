@@ -6,7 +6,10 @@ import { LockIcon } from "./icons"
 
 export function StatusBadge({ status }: { status: TaskStatus }) {
   return (
-    <span className={`inline-block px-2 py-1 text-base leading-tight font-semibold ${STATUS_STYLES[status].badge}`}>
+    <span
+      data-status={status}
+      className={`inline-block px-2 py-1 text-base leading-tight font-semibold ${STATUS_STYLES[status].badge}`}
+    >
       {STATUS_LABELS[status]}
     </span>
   )

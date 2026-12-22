@@ -16,8 +16,8 @@ export default defineConfig({
       includeManifestIcons: false, // значки и так попадают в кэш через globPatterns
       manifest: {
         id: "/",
-        name: "Электромонтаж",
-        short_name: "Электромонтаж",
+        name: "ClinicPass",
+        short_name: "ClinicPass",
         description: "Задачи, статусы и фото бригады электромонтажников",
         lang: "ru",
         start_url: "/",

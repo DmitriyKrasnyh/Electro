@@ -1,3 +1,5 @@
+import { readPlanLayout } from "../lib/roomOutline"
+import { supabase } from "../lib/supabase"
 import { useState, type ChangeEvent } from "react"
 import { Link } from "react-router"
 import { checkPlanFile, uploadFloorPlan, PLAN_FILE_TYPES } from "../lib/data"
@@ -20,13 +22,20 @@ export function FloorPlanControls({ floor }: { floor: Floor }) {
       setError(problem)
       return
     }
-    // Точки задач привязаны к листу в процентах. На другом чертеже они могут оказаться не на месте.
-    if (floor.plan && !window.confirm("Заменить план? Точки задач останутся там же относительно листа.")) return
-
     try {
-      await uploadFloorPlan(floor, file)
+      const layout = file.type === "image/png" ? await readPlanLayout(file, floor.id) : undefined
+      if (layout) {
+        const { data, error } = await supabase.from("plan_features").select("id").eq("floor", floor.id).limit(1)
+        if (error) throw error
+        if (data.length) throw Error("Сначала перенесите разметку инженерных систем.")
+        if (!window.confirm("Обновить план и привязки помещений (" + layout.points.size + ")?")) return
+      } else if (floor.plan && !window.confirm("Заменить план? Точки задач останутся там же относительно листа."))
+        return
+      await uploadFloorPlan(floor, file, layout)
     } catch (saveError) {
-      setError(`Не сохранено. ${errorMessage(saveError)}`)
+      setError(
+        `Не сохранено. ${saveError instanceof Error && saveError.name === "Error" ? saveError.message : errorMessage(saveError)}`,
+      )
     }
   }
 
