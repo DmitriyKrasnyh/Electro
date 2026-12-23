@@ -10,7 +10,7 @@ create table auth.users(id uuid primary key,email text, raw_app_meta_data jsonb,
 create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
 create table storage.objects(bucket_id text,name text);`)
-  for (const n of [1, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+  for (const n of [1, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22]) {
     const src = fs.readFileSync(
       "supabase/" + fs.readdirSync("supabase").find((s) => s.startsWith(String(n).padStart(2, "0") + "_")),
       "utf8",
@@ -61,6 +61,20 @@ select project_backups('restore',(select id from electro_private.snapshots where
     return (await db.query("select public.publications($1,$2::jsonb) as result", [action, JSON.stringify(payload)]))
       .rows[0].result
   }
+  const plan = [
+    { id: crypto.randomUUID(), name: "коробка", unit: "шт", quantity: 3 },
+    { id: crypto.randomUUID(), name: "кабель", unit: "м", quantity: 2.5 },
+  ]
+  const addPlan = (rows) => db.query("select add_purchase_plan($1::jsonb)", [JSON.stringify(rows)])
+  await db.exec("update profiles set is_admin=false; set role authenticated")
+  await assert.rejects(addPlan([plan[0], { ...plan[1], unit: "шт" }]), /unit_mismatch/)
+  assert.equal((await db.query("select count(*) n from materials")).rows[0].n, 1)
+  await addPlan(plan)
+  await addPlan(plan)
+  assert.equal((await db.query("select count(*) n from materials")).rows[0].n, 2)
+  assert.equal((await db.query("select count(*) n from requisitions where state='open'")).rows[0].n, 2)
+  assert.equal((await db.query("select count(*) n from movements")).rows[0].n, 2)
+  await db.exec("reset role; update profiles set is_admin=true")
   const uk = "Управляющая компания"
   const all = await manage("list")
   assert.equal(all.files.length, 3)
@@ -81,6 +95,7 @@ select project_backups('restore',(select id from electro_private.snapshots where
   await db.exec(
     "insert into auth.users(id,email) values('00000000-0000-0000-0000-000000000002','uk@brigada.local'); create or replace function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000002'::uuid$$; set role authenticated",
   )
+  await assert.rejects(addPlan(plan), (e) => e.code === "42501")
   await assert.rejects(db.query("select project_backups()"), (e) => e.code === "42501")
   await assert.rejects(db.query("select manage_access()"), (e) => e.code === "42501")
   assert.equal((await db.query("select count(*) n from work_rates")).rows[0].n, 0)

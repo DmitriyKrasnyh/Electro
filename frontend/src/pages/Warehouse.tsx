@@ -49,11 +49,15 @@ async function load() {
     requests: requests.sort((a, b) => b.created.localeCompare(a.created)),
   }
 }
-export default function Warehouse({ purchasing = false }: { purchasing?: boolean }) {
+function blankLine() {
+  return { id: crypto.randomUUID(), name: "", quantity: "1", unit: "шт" }
+}
+
+export default function Warehouse() {
   const admin = useCurrentUser()?.is_admin
   const { data: dirs } = useLoad(getDirectories, [])
   const { data, busy, message, run } = useOperations(load)
-  const [tab, setTab] = useState(purchasing ? "Закупка" : "Остатки")
+  const [tab, setTab] = useState("Закупка")
   const [search, setSearch] = useState("")
   const [id, setId] = useState("")
   const token = useRef({ key: "", id: "" })
@@ -85,19 +89,45 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
       token.current.key = ""
       setId("")
       setSearch("")
-      setTab(purchasing ? "Закупка" : tab === "Заявка" ? "Заявки" : "Остатки")
+      setTab(tab === "Заявка" ? "Закупка" : "Остатки")
     }
   }
-  const actions = [
-    "Закупка",
-    "Остатки",
-    "Приход",
-    "Расход",
-    "Заявка",
-    "Заявки",
-    "История",
-    ...(admin ? ["Материал"] : []),
-  ]
+  const actions = ["Приход", "Расход", "Заявка", ...(admin ? ["Материал"] : [])]
+  const [lines, setLines] = useState(() => [blankLine()])
+  function match(name: string) {
+    const key = name.trim().toLowerCase()
+    return (
+      data?.items.find((i) => i.name === name.trim()) ?? data?.items.find((i) => i.name.trim().toLowerCase() === key)
+    )
+  }
+  const conflicting = lines.find((line, index) => {
+    const key = line.name.trim().toLowerCase()
+    return (
+      key &&
+      !match(key) &&
+      lines
+        .slice(0, index)
+        .some(
+          (other) =>
+            other.name.trim().toLowerCase() === key &&
+            other.unit.trim().toLowerCase() !== line.unit.trim().toLowerCase(),
+        )
+    )
+  })
+  async function savePlan(event: FormEvent) {
+    event.preventDefault()
+    if (conflicting) return
+    const rows = lines.map((line) => ({
+      ...line,
+      name: line.name.trim(),
+      quantity: Number(line.quantity),
+      unit: match(line.name)?.unit ?? line.unit.trim(),
+    }))
+    if (await run(() => supabase.rpc("add_purchase_plan", { lines: rows }))) {
+      setLines([blankLine()])
+      setSearch("")
+    }
+  }
   const shown = data?.items.filter((i) =>
     (i.name + " " + i.supplier).toLowerCase().includes(search.trim().toLowerCase()),
   )
@@ -105,7 +135,7 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
   return (
     <>
       <PageHeader
-        title={purchasing ? "Закупка" : "Склад"}
+        title="Закупка и склад"
         backTo="/"
         right={
           <button className="btn btn-header" disabled={busy} onClick={() => run()}>
@@ -115,7 +145,7 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
       />
       <main className="page ops">
         <div className="chips">
-          {actions.map((t) => (
+          {["Закупка", "Остатки", "Заявки", "История"].map((t) => (
             <button
               key={t}
               aria-pressed={tab === t}
@@ -125,14 +155,111 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
                 setTab(t)
               }}
             >
-              {t === "Материал" ? "+ Материал" : t}
+              {t}
             </button>
           ))}
         </div>
-        <p role="status">{busy ? "Обмен с сервером…" : message}</p>
+        {(!data || tab !== "Закупка") && <p role="status">{busy ? "Обмен с сервером…" : message}</p>}
         {data &&
           (tab === "Закупка" ? (
             <>
+              <form className="panel purchase-form" onSubmit={savePlan}>
+                <h2>План закупки</h2>
+                <datalist id="products">
+                  {data.items.map((m) => (
+                    <option key={m.id} value={m.name}>
+                      {m.unit}
+                    </option>
+                  ))}
+                </datalist>
+                {lines.map((line, index) => {
+                  const existing = match(line.name)
+                  function change(patch: Partial<typeof line>) {
+                    setLines((prev) => prev.map((row) => (row.id === line.id ? { ...row, ...patch } : row)))
+                  }
+                  return (
+                    <fieldset key={line.id} disabled={busy}>
+                      <label>
+                        Что купить
+                        <input
+                          className="field"
+                          placeholder="Например, кабель ВВГ"
+                          list="products"
+                          autoFocus={index > 0}
+                          required
+                          maxLength={150}
+                          pattern=".*\S.*"
+                          value={line.name}
+                          onChange={(e) => change({ name: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Количество
+                        <input
+                          className="field"
+                          type="number"
+                          inputMode="decimal"
+                          min="0.001"
+                          step="0.001"
+                          max="99999999999.999"
+                          required
+                          value={line.quantity}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => change({ quantity: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Единица
+                        <input
+                          className="field"
+                          required
+                          list="units"
+                          maxLength={20}
+                          pattern=".*\S.*"
+                          readOnly={!!existing}
+                          value={existing?.unit ?? line.unit}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => change({ unit: e.target.value })}
+                        />
+                      </label>
+                      {lines.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn"
+                          aria-label={`Убрать позицию ${index + 1}`}
+                          onClick={() => setLines(lines.filter((l) => l.id !== line.id))}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </fieldset>
+                  )
+                })}
+                <datalist id="units">
+                  {["шт", "м", "уп", "кг", "л", "компл"].map((unit) => (
+                    <option key={unit}>{unit}</option>
+                  ))}
+                </datalist>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className="btn flex-auto"
+                    type="button"
+                    disabled={busy || lines.length >= 100}
+                    onClick={() => setLines([...lines, blankLine()])}
+                  >
+                    + Ещё товар
+                  </button>
+                  <button className="btn btn-primary flex-auto" disabled={busy || !!conflicting}>
+                    Добавить в план
+                  </button>
+                </div>
+                {conflicting && (
+                  <p role="alert">
+                    Укажите одну единицу измерения для товара «{conflicting.name.trim()}» во всех строках.
+                  </p>
+                )}
+                {(busy || message) && <p role="status">{busy ? "Обмен с сервером…" : message}</p>}
+              </form>
               <h2 className="text-xl font-bold">К покупке · {shopping.filter((i) => i.need > 0).length}</h2>
               <input
                 className="field"
@@ -140,15 +267,6 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  setId("")
-                  setTab(!data.items.length && admin ? "Материал" : "Заявка")
-                }}
-              >
-                {!data.items.length && admin ? "+ Добавить материал" : "+ Добавить заявку"}
-              </button>
               {!shopping.length && <p>{search ? "Ничего не найдено" : "Нет открытых заявок и дефицита на складе."}</p>}
               {shopping
                 .sort((a, b) => Number(!a.need) - Number(!b.need))
@@ -208,6 +326,21 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
             </>
           ) : tab === "Остатки" ? (
             <>
+              <div className="chips">
+                {actions
+                  .filter((t) => t !== "Заявка")
+                  .map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => {
+                        setId("")
+                        setTab(t)
+                      }}
+                    >
+                      {t === "Материал" ? "+ Материал" : t}
+                    </button>
+                  ))}
+              </div>
               <input
                 className="field"
                 placeholder="Материал или поставщик"
@@ -219,7 +352,7 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
                   Позиций<b>{data.items.length}</b>
                 </div>
                 <div>
-                  Нужна закупка<b>{data.items.filter((m) => m.left <= m.minimum).length}</b>
+                  Нужна закупка<b>{data.items.filter((m) => m.left < m.minimum).length}</b>
                 </div>
                 <div>
                   Заявок<b>{data.requests.filter((r) => r.state === "open").length}</b>
@@ -231,7 +364,7 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
                     ? "Ничего не найдено"
                     : admin
                       ? "Добавьте материал и оформите первый приход."
-                      : "Администратор ещё не добавил материалы."}
+                      : "Добавьте первый товар в план закупки."}
                 </p>
               )}
               {shown?.map((m) => (
@@ -239,24 +372,22 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
                   <h2>
                     {m.name} · {m.left} {m.unit}
                   </h2>
-                  <p className={m.left <= m.minimum ? "text-red-700" : ""}>
+                  <p className={m.left < m.minimum ? "text-red-700" : ""}>
                     Минимум {m.minimum} {m.unit} {m.supplier && " · " + m.supplier}
                   </p>
                   <div className="chips">
-                    {actions
-                      .filter((t) => ["Приход", "Расход", "Заявка", "Материал"].includes(t))
-                      .map((t) => (
-                        <button
-                          key={t}
-                          onClick={() => {
-                            setId(m.id)
-                            setTab(t)
-                            window.scrollTo(0, 0)
-                          }}
-                        >
-                          {t === "Материал" ? "Изменить" : t}
-                        </button>
-                      ))}
+                    {actions.map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => {
+                          setId(m.id)
+                          setTab(t)
+                          window.scrollTo(0, 0)
+                        }}
+                      >
+                        {t === "Материал" ? "Изменить" : t}
+                      </button>
+                    ))}
                   </div>
                 </section>
               ))}
@@ -311,6 +442,7 @@ export default function Warehouse({ purchasing = false }: { purchasing?: boolean
             </>
           ) : (
             <form className="panel" key={tab} onSubmit={submit}>
+              <h2>{tab}</h2>
               {tab === "Материал" ? (
                 <>
                   <label>

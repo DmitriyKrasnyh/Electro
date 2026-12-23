@@ -41,11 +41,13 @@ export function useOperations<T>(load: () => Promise<T>, enabled = true) {
       setMessage(
         saved
           ? "Сохранено. Обновите список."
-          : hint.includes("insufficient_stock")
-            ? "Недостаточно материала на складе."
-            : hitDuplicate(hint)
-              ? "Запись уже существует. Обновите список."
-              : "Не удалось выполнить операцию. Проверьте сеть и права, затем обновите данные.",
+          : hint.includes("unit_mismatch")
+            ? "Единица товара отличается от складской. Обновите список и проверьте количество."
+            : hint.includes("insufficient_stock")
+              ? "Недостаточно материала на складе."
+              : hitDuplicate(hint)
+                ? "Запись уже существует. Обновите список."
+                : "Не удалось выполнить операцию. Проверьте сеть и права, затем обновите данные.",
       )
       return saved
     } finally {

@@ -12,7 +12,6 @@ import {
   FolderOpen,
   Menu,
   CalendarDays,
-  Warehouse,
   ShoppingCart,
   QrCode,
   Bell,
@@ -49,8 +48,7 @@ const routes: [string, string, LucideIcon, boolean?][] = [
   ["/objects", "Объекты", Building2],
   ["/alerts", "Уведомления", Bell],
   ["/calendar", "График", CalendarDays],
-  ["/purchases", "Закупка", ShoppingCart],
-  ["/warehouse", "Склад", Warehouse],
+  ["/warehouse", "Закупка и склад", ShoppingCart],
   ["/labels", "Маркировка", QrCode],
   ["/reports", "Журнал и фотоотчёты", BookOpen],
   ["/cables", "Кабельный журнал", Network],
@@ -139,8 +137,8 @@ export function Workspace({ children }: { children: ReactNode }) {
   )
 }
 const moreGroups = [
-  { title: "Быстрый доступ", paths: ["/documents", "/alerts", "/calendar", "/purchases"] },
-  { title: "Объект и работы", paths: ["/objects", "/directories", "/warehouse", "/hidden-works", "/reports"] },
+  { title: "Быстрый доступ", paths: ["/documents", "/alerts", "/calendar", "/warehouse"] },
+  { title: "Объект и работы", paths: ["/objects", "/directories", "/hidden-works", "/reports"] },
   { title: "Электрика", paths: ["/panels", "/cables", "/labels", "/grounding"] },
   { title: "Управление и настройки", paths: ["/admin", "/sync", "/password"] },
 ]

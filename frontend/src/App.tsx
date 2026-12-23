@@ -79,8 +79,8 @@ export default function App() {
           <Route path="/more" element={<More />} />
           <Route path="/tasks" element={<AllTasks />} />
           <Route path="/alerts" element={<Alerts />} />
-          <Route path="/warehouse" element={<WarehousePage key="warehouse" />} />
-          <Route path="/purchases" element={<WarehousePage key="purchases" purchasing />} />
+          <Route path="/warehouse" element={<WarehousePage />} />
+          <Route path="/purchases" element={<Navigate to="/warehouse" replace />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/labels" element={<Labels />} />
           <Route path="/admin" element={<Admin />} />

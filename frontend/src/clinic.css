@@ -1461,3 +1461,33 @@
     white-space: normal;
   }
 }
+
+.purchase-form fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.purchase-form label {
+  font-size: 14px;
+  color: var(--muted);
+  min-width: 0;
+}
+.purchase-form input {
+  margin-top: 4px;
+  font-size: 16px;
+}
+.purchase-form fieldset .btn {
+  min-width: 44px;
+  padding-inline: 8px;
+}
+@media (max-width: 680px) {
+  .purchase-form fieldset label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 681px) {
+  .purchase-form fieldset {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+}

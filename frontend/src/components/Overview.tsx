@@ -20,7 +20,7 @@ import { formatDate, isOverdue, sortTasks } from "../lib/format"
 
 const shortcuts: [string, string, LucideIcon][] = [
   ["/calendar", "График", CalendarDays],
-  ["/warehouse", "Склад", Warehouse],
+  ["/warehouse", "Закупка и склад", Warehouse],
   ["/labels", "Маркировка", QrCode],
   ["/reports", "Отчёты", BookOpen],
 ]
