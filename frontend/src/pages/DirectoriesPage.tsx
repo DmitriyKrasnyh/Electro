@@ -8,14 +8,7 @@ import { PageHeader } from "../components/PageHeader"
 import { SaveErrorBanner } from "../components/SaveErrorBanner"
 import { PinIcon } from "../components/icons"
 import { useLoad } from "../hooks/useLoad"
-import {
-  createFloor,
-  createRoom,
-  getDirectories,
-  getProjectObject,
-  renameFloor,
-  renameRoom,
-} from "../lib/data"
+import { createFloor, createRoom, getDirectories, getProjectObject, renameFloor, renameRoom } from "../lib/data"
 import { hasPlanPoint } from "../lib/format"
 
 // Справочники: этажи, их планы и помещения.
@@ -56,13 +49,14 @@ export default function DirectoriesPage() {
         {!data ? (
           <LoadStatus error={error} onRetry={reload} />
         ) : !object ? (
-          // Этаж нельзя создать без объекта, а отдельного экрана для объекта в MVP нет.
-          <p className="panel">
-            Объект ещё не создан. Администратору нужно добавить его в панели Supabase: таблица{" "}
-            <span className="font-mono font-bold">objects</span>.
-          </p>
+          <Link className="btn" to="/objects">
+            Создать объект
+          </Link>
         ) : (
           <>
+            <Link to="/objects" className="btn">
+              К объектам
+            </Link>
             {floors.map((floor) => (
               <section key={floor.id} className="panel">
                 <EditableName
@@ -88,19 +82,23 @@ export default function DirectoriesPage() {
                           onSave={(name) => run(() => renameRoom(room.id, name))}
                           actions={
                             <>
-                            <Link to={`/rooms/${room.id}`} className="btn shrink-0 px-3 text-base" aria-label={`Открыть помещение ${room.name}`}>
-                              Открыть
-                            </Link>
-                            {/* Точку помещения ставят на плане этажа. Тёмная кнопка: точка уже стоит. */}
-                            {floor.plan && (
                               <Link
-                                to={`/floors/${floor.id}/plan?room=${room.id}`}
-                                className={`btn w-14 shrink-0 px-0 ${hasPlanPoint(room) ? "btn-primary" : "border-gray-400"}`}
-                                aria-label={`${hasPlanPoint(room) ? "Переставить на плане" : "Указать на плане"}: ${room.name}`}
+                                to={`/rooms/${room.id}`}
+                                className="btn shrink-0 px-3 text-base"
+                                aria-label={`Открыть помещение ${room.name}`}
                               >
-                                <PinIcon />
+                                Открыть
                               </Link>
-                            )}
+                              {/* Точку помещения ставят на плане этажа. Тёмная кнопка: точка уже стоит. */}
+                              {floor.plan && (
+                                <Link
+                                  to={`/floors/${floor.id}/plan?room=${room.id}`}
+                                  className={`btn w-14 shrink-0 px-0 ${hasPlanPoint(room) ? "btn-primary" : "border-gray-400"}`}
+                                  aria-label={`${hasPlanPoint(room) ? "Переставить на плане" : "Указать на плане"}: ${room.name}`}
+                                >
+                                  <PinIcon />
+                                </Link>
+                              )}
                             </>
                           }
                         />

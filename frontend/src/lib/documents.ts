@@ -1,3 +1,4 @@
+import { projectRows } from "./data"
 import { currentUserId } from "./auth"
 import { getProjectObject, newId } from "./data"
 import { db } from "./db"
@@ -13,7 +14,7 @@ import type { ProjectDocument } from "../types"
 export const DOCUMENT_MAX_SIZE = 50 * 1024 * 1024 // как в настройках хранилища documents
 
 export async function getDocuments() {
-  const [documents, saved] = await Promise.all([db.documents.toArray(), db.documentFiles.toArray()])
+  const [documents, saved] = await Promise.all([projectRows(db.documents.toArray()), db.documentFiles.toArray()])
   const savedPaths = new Map(saved.map((item) => [item.id, item.path]))
   return documents
     .sort((a, b) => a.title.localeCompare(b.title, "ru", { numeric: true }))

@@ -1,3 +1,4 @@
+import { projectRows } from "../lib/data"
 import { Overview } from "../components/Overview"
 import { Theme } from "../components/Workspace"
 import { Bell, Building2, Search, LogOut } from "lucide-react"
@@ -26,11 +27,11 @@ export default function HomePage() {
     const [tasks, directories, cableLines, panels, project, documents, photos] = await Promise.all([
       getTasks(),
       getDirectories(),
-      db.cable_lines.toArray(),
-      db.panels.toArray(),
+      projectRows(db.cable_lines.toArray()),
+      projectRows(db.panels.toArray()),
       getProjectObject(),
-      db.documents.toArray(),
-      db.site_photos.count(),
+      projectRows(db.documents.toArray()),
+      projectRows(db.site_photos.toArray()).then((rows) => rows.length),
     ])
     documents.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""))
     return {

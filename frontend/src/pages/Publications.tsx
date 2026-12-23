@@ -1,3 +1,7 @@
+import { activeProject } from "../lib/project"
+import { getProjectObject } from "../lib/data"
+import { useLoad } from "../hooks/useLoad"
+import { Link } from "react-router"
 import {
   Upload,
   Search,
@@ -60,6 +64,7 @@ type Preview = { file: string; title: string; bucket: Bucket }
 
 export default function Publications() {
   const admin = useCurrentUser()?.is_admin
+  const { data: project } = useLoad(getProjectObject, [])
   const [data, setData] = useState<Catalog>()
   const [params, setParams] = useSearchParams()
   const [selected, select] = useState<string[]>([])
@@ -94,16 +99,18 @@ export default function Publications() {
   useEffect(() => {
     if (!admin) return
     let active = true
-    supabase.rpc("publications", { action: "list" }).then(({ data, error }) => {
-      if (!active) return
-      if (error || !data?.files)
-        return tell(
-          error?.code === "PGRST202"
-            ? "Управление файлами требует обновления базы до версии 19."
-            : "Не удалось загрузить файлы. Проверьте подключение и права.",
-        )
-      setData(data)
-    })
+    supabase
+      .rpc("publications", { action: "list", payload: { project: activeProject() || null } })
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error || !data?.files)
+          return tell(
+            error?.code === "PGRST202"
+              ? "Управление файлами требует обновления базы до версии 19."
+              : "Не удалось загрузить файлы. Проверьте подключение и права.",
+          )
+        setData(data)
+      })
     return () => {
       active = false
     }
@@ -152,6 +159,9 @@ export default function Publications() {
           )
         }
       />
+      <Link className="btn" to="/objects">
+        {project?.name || "Объекты"} · Сменить объект
+      </Link>
       <nav className="publication-modes file-tabs">
         {(Object.keys(sections) as Bucket[]).map((b) => (
           <button key={b} aria-pressed={bucket === b} onClick={() => change("tab", b)}>
@@ -477,7 +487,10 @@ function MaterialSheet({
         if (upload.error) return warn("Загрузка не удалась. Проверьте сеть и размер файла.")
         extra.path = path
       }
-      const result = await supabase.rpc("publications", { action, payload: { items: targets, bucket, ...extra } })
+      const result = await supabase.rpc("publications", {
+        action,
+        payload: { project: activeProject() || null, items: targets, bucket, ...extra },
+      })
       if (result.error || !result.data?.files)
         return warn(
           result.error?.message.includes("stale_revision")

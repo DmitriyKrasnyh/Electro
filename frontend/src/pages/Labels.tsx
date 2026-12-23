@@ -1,3 +1,4 @@
+import { projectRows, getDirectories } from "../lib/data"
 import { useState } from "react"
 import { useNavigate } from "react-router"
 import { PageHeader } from "../components/PageHeader"
@@ -19,10 +20,10 @@ export default function Labels() {
   const [message, setMessage] = useState("")
   const { data } = useLoad(async () => {
     const [rooms, floors, panels, lines] = await Promise.all([
-      db.rooms.toArray(),
-      db.floors.toArray(),
-      db.panels.toArray(),
-      db.cable_lines.toArray(),
+      getDirectories().then((d) => d.rooms),
+      projectRows(db.floors.toArray()),
+      projectRows(db.panels.toArray()),
+      projectRows(db.cable_lines.toArray()),
     ])
     return { rooms, floors, panels, lines }
   }, [])
@@ -33,6 +34,7 @@ export default function Labels() {
   const tags: Tag[] =
     kind === "Оборудование"
       ? (devices.data ?? [])
+          .filter((device) => floor(device.floor))
           .filter((f) => f.kind === "equipment")
           .map((f) => ({
             title: f.title,

@@ -1,3 +1,4 @@
+import { purchases } from "../lib/purchases"
 import { useRef, useState, type FormEvent } from "react"
 import { PageHeader } from "../components/PageHeader"
 import { useCurrentUser } from "../lib/auth"
@@ -48,11 +49,11 @@ async function load() {
     requests: requests.sort((a, b) => b.created.localeCompare(a.created)),
   }
 }
-export default function Warehouse() {
+export default function Warehouse({ purchasing = false }: { purchasing?: boolean }) {
   const admin = useCurrentUser()?.is_admin
   const { data: dirs } = useLoad(getDirectories, [])
   const { data, busy, message, run } = useOperations(load)
-  const [tab, setTab] = useState("Остатки")
+  const [tab, setTab] = useState(purchasing ? "Закупка" : "Остатки")
   const [search, setSearch] = useState("")
   const [id, setId] = useState("")
   const token = useRef({ key: "", id: "" })
@@ -83,17 +84,28 @@ export default function Warehouse() {
     if (ok) {
       token.current.key = ""
       setId("")
-      setTab(tab === "Заявка" ? "Заявки" : "Остатки")
+      setSearch("")
+      setTab(purchasing ? "Закупка" : tab === "Заявка" ? "Заявки" : "Остатки")
     }
   }
-  const actions = ["Остатки", "Приход", "Расход", "Заявка", "Заявки", "История", ...(admin ? ["Материал"] : [])]
+  const actions = [
+    "Закупка",
+    "Остатки",
+    "Приход",
+    "Расход",
+    "Заявка",
+    "Заявки",
+    "История",
+    ...(admin ? ["Материал"] : []),
+  ]
   const shown = data?.items.filter((i) =>
     (i.name + " " + i.supplier).toLowerCase().includes(search.trim().toLowerCase()),
   )
+  const shopping = purchases(shown ?? [], data?.requests ?? [])
   return (
     <>
       <PageHeader
-        title="Склад"
+        title={purchasing ? "Закупка" : "Склад"}
         backTo="/"
         right={
           <button className="btn btn-header" disabled={busy} onClick={() => run()}>
@@ -109,6 +121,7 @@ export default function Warehouse() {
               aria-pressed={tab === t}
               onClick={() => {
                 setId("")
+                setSearch("")
                 setTab(t)
               }}
             >
@@ -118,7 +131,82 @@ export default function Warehouse() {
         </div>
         <p role="status">{busy ? "Обмен с сервером…" : message}</p>
         {data &&
-          (tab === "Остатки" ? (
+          (tab === "Закупка" ? (
+            <>
+              <h2 className="text-xl font-bold">К покупке · {shopping.filter((i) => i.need > 0).length}</h2>
+              <input
+                className="field"
+                placeholder="Материал или поставщик"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  setId("")
+                  setTab(!data.items.length && admin ? "Материал" : "Заявка")
+                }}
+              >
+                {!data.items.length && admin ? "+ Добавить материал" : "+ Добавить заявку"}
+              </button>
+              {!shopping.length && <p>{search ? "Ничего не найдено" : "Нет открытых заявок и дефицита на складе."}</p>}
+              {shopping
+                .sort((a, b) => Number(!a.need) - Number(!b.need))
+                .map((i) => (
+                  <section className="panel" key={i.id}>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <h2>{i.name}</h2>
+                      <strong>{i.need ? "Купить " + i.need + " " + i.unit : "Ожидаем поставку"}</strong>
+                    </div>
+                    <p>
+                      Остаток {i.left} · Минимум {i.minimum} · В заказе {i.ordered} {i.unit}
+                    </p>
+                    {i.supplier && <p>{i.supplier}</p>}
+                    {i.missing > 0 && (
+                      <button
+                        className="btn"
+                        disabled={busy}
+                        onClick={() => {
+                          setId(i.id)
+                          setTab("Заявка")
+                        }}
+                      >
+                        Создать заявку на {i.missing} {i.unit}
+                      </button>
+                    )}
+                    {data.requests
+                      .filter((r) => r.material === i.id && ["open", "ordered"].includes(r.state))
+                      .map((r) => (
+                        <div
+                          className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+                          key={r.id}
+                        >
+                          <span>
+                            {statuses[r.state]} · {r.quantity} {i.unit} · {person(r.author)}
+                          </span>
+                          {admin && (
+                            <button
+                              className="btn"
+                              disabled={busy}
+                              onClick={() => {
+                                if (r.state === "ordered" && !confirm("Оприходовать всю заявку на склад?")) return
+                                void run(() =>
+                                  supabase.rpc("process_request", {
+                                    request_id: r.id,
+                                    next_state: r.state === "open" ? "ordered" : "received",
+                                  }),
+                                )
+                              }}
+                            >
+                              {r.state === "open" ? "Отметить заказанной" : "Принять на склад"}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                  </section>
+                ))}
+            </>
+          ) : tab === "Остатки" ? (
             <>
               <input
                 className="field"
@@ -268,7 +356,17 @@ export default function Warehouse() {
                   </select>
                   <label>
                     Количество
-                    <input required className="field" type="number" step=".001" min=".001" name="qty" />
+                    <input
+                      required
+                      className="field"
+                      type="number"
+                      step=".001"
+                      min=".001"
+                      name="qty"
+                      defaultValue={
+                        tab === "Заявка" ? shopping.find((i) => i.id === id)?.missing || undefined : undefined
+                      }
+                    />
                   </label>
                   {tab !== "Заявка" && (
                     <>

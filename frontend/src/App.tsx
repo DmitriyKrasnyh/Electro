@@ -1,8 +1,8 @@
+import { ProjectRoute } from "./components/ProjectRoute"
 import { databaseOwner } from "./lib/db"
-import { Workspace, More, AllTasks } from "./components/Workspace"
+import { More, AllTasks } from "./components/Workspace"
 import Alerts from "./pages/Alerts"
 import WarehousePage from "./pages/Warehouse"
-import Costs from "./pages/Costs"
 import CalendarPage from "./pages/Calendar"
 import Labels from "./pages/Labels"
 import Admin from "./pages/Admin"
@@ -11,7 +11,7 @@ import Layers from "./pages/Layers"
 import Publications from "./pages/Publications"
 import Portal from "./pages/Portal"
 import { useEffect } from "react"
-import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router"
+import { Navigate, Route, Routes, useLocation, useNavigationType } from "react-router"
 import { FirstSyncGate } from "./components/FirstSyncGate"
 import { isLoggedIn, useCurrentUser, viewerOrganization } from "./lib/auth"
 import CablesPage from "./pages/CablesPage"
@@ -52,9 +52,7 @@ function RequireAuth() {
   if (organization) return <Portal organization={organization} />
   return (
     <FirstSyncGate>
-      <Workspace>
-        <Outlet />
-      </Workspace>
+      <ProjectRoute />
     </FirstSyncGate>
   )
 }
@@ -81,8 +79,8 @@ export default function App() {
           <Route path="/more" element={<More />} />
           <Route path="/tasks" element={<AllTasks />} />
           <Route path="/alerts" element={<Alerts />} />
-          <Route path="/warehouse" element={<WarehousePage />} />
-          <Route path="/costs" element={<Costs />} />
+          <Route path="/warehouse" element={<WarehousePage key="warehouse" />} />
+          <Route path="/purchases" element={<WarehousePage key="purchases" purchasing />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/labels" element={<Labels />} />
           <Route path="/admin" element={<Admin />} />

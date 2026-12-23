@@ -196,6 +196,9 @@ export default function Admin() {
               )
             }
           />
+          <Link className="btn" to="/objects">
+            Объекты и доступ менеджеров
+          </Link>
           {!editor && error && (
             <div>
               {problem}

@@ -1,3 +1,4 @@
+import { activeProject } from "./project"
 import { currentUserId } from "./auth"
 import { db, PLAN_ON_DEVICE, type LocalPhoto, type LocalPlan, type LocalSitePhoto, type OutboxItem } from "./db"
 import { NotFoundError, roomLabel, formatDate, hasPlanPoint, nameById } from "./format"
@@ -84,7 +85,13 @@ export interface SitePhotoWithUrls extends SitePhoto, PhotoUrls {}
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "ru", { numeric: true })
 
 export async function getDirectories(): Promise<Directories> {
-  const [floors, rooms, users] = await Promise.all([db.floors.toArray(), db.rooms.toArray(), db.users.toArray()])
+  const [floors, allRooms, users] = await Promise.all([
+    projectRows(db.floors.toArray()),
+    db.rooms.toArray(),
+    db.users.toArray(),
+  ])
+  const ids = new Set(floors.map((f) => f.id))
+  const rooms = allRooms.filter((r) => ids.has(r.floor))
   return {
     floors: floors.sort((a, b) => a.order - b.order || byName(a, b)),
     rooms: rooms.sort(byName),
@@ -92,14 +99,21 @@ export async function getDirectories(): Promise<Directories> {
   }
 }
 
-// В MVP один объект на всё приложение. null, если его ещё не создали в админке.
+export async function projectRows<T extends { object: string }>(rows: Promise<T[]>) {
+  const [items, project] = await Promise.all([rows, getProjectObject()])
+  return items.filter((row) => row.object === project?.id)
+}
 export async function getProjectObject(): Promise<ProjectObject | null> {
-  return (await db.objects.orderBy("created").first()) ?? null
+  const id = activeProject()
+  return (id ? await db.objects.get(id) : undefined) ?? (await db.objects.orderBy("created").first()) ?? null
 }
 
 // Все задачи или задачи одной системы.
-export function getTasks(system?: TaskSystem): Promise<Task[]> {
-  return system ? db.tasks.where("system").equals(system).toArray() : db.tasks.toArray()
+export async function getTasks(system?: TaskSystem): Promise<Task[]> {
+  const floors = await projectRows(db.floors.toArray())
+  const ids = new Set(floors.map((f) => f.id))
+  const tasks = await (system ? db.tasks.where("system").equals(system).toArray() : db.tasks.toArray())
+  return tasks.filter((t) => ids.has(t.floor))
 }
 
 export async function getTask(id: string): Promise<Task> {
@@ -123,7 +137,7 @@ export async function getPhotos(taskId: string): Promise<PhotoWithUrls[]> {
 // Фото скрытых работ, новые сверху, и справочники для подписей.
 export async function getSitePhotos() {
   const [photos, directories, object] = await Promise.all([
-    db.site_photos.toArray().then(photosWithUrls),
+    projectRows(db.site_photos.toArray()).then(photosWithUrls),
     getDirectories(),
     getProjectObject(),
   ])
@@ -145,7 +159,7 @@ export async function getPlanData(floorId: string) {
     db.plans.get(floorId),
     db.tasks.where("floor").equals(floorId).toArray(),
     getDirectories(),
-    db.cable_lines.toArray(), // для раскраски помещений по ходу прокладки
+    projectRows(db.cable_lines.toArray()), // для раскраски помещений по ходу прокладки
   ])
   if (!floor) throw new NotFoundError()
   return { floor, plan, tasks, directories, cableLines }
@@ -175,6 +189,38 @@ export async function createTask(
   dependsOn = "",
   steps: TaskStep[] = [],
 ): Promise<Task> {
+  const task = await db.transaction("rw", db.tasks, db.task_history, db.outbox, () =>
+    enqueueTask(fields, planPoint, dependsOn, steps),
+  )
+  void requestSync()
+  return task
+}
+
+export async function createTaskBatch(items: TaskFields[]) {
+  await db.transaction("rw", db.tasks, db.task_history, db.outbox, async () => {
+    const existing = await db.tasks.toArray()
+    for (const item of items) {
+      if (
+        existing.some(
+          (t) =>
+            t.floor === item.floor &&
+            t.room === item.room &&
+            t.title.trim().toLowerCase() === item.title.trim().toLowerCase(),
+        )
+      )
+        throw Error("Повтор")
+      existing.push(await enqueueTask(item))
+    }
+  })
+  void requestSync()
+}
+
+async function enqueueTask(
+  fields: TaskFields,
+  planPoint?: { x: number; y: number },
+  dependsOn = "",
+  steps: TaskStep[] = [],
+) {
   const now = dateTimeForDb(new Date())
   const userId = currentUserId()
   const serverFields = {
@@ -196,18 +242,12 @@ export async function createTask(
   // попадёт на сервер позже, и поле created покажет уже время получения.
   const createdRow = newHistoryRow(task.id, "created", "", "", now)
 
-  await db.transaction("rw", db.tasks, db.task_history, db.outbox, async () => {
-    await db.tasks.add(task)
-    await db.task_history.add(createdRow)
-    await addToOutbox({
-      label: `Новая задача: ${task.title}`,
-      requests: [
-        { method: "create", collection: "tasks", id: task.id, body: serverFields },
-        historyRequest(createdRow),
-      ],
-    })
+  await db.tasks.add(task)
+  await db.task_history.add(createdRow)
+  await addToOutbox({
+    label: `Новая задача: ${task.title}`,
+    requests: [{ method: "create", collection: "tasks", id: task.id, body: serverFields }, historyRequest(createdRow)],
   })
-  void requestSync()
   return task
 }
 
@@ -466,7 +506,7 @@ export async function renameRoom(id: string, name: string): Promise<void> {
 // Все линии в порядке проектного журнала и справочники для имён этажей, помещений, людей.
 export async function getCableJournal() {
   const [lines, directories, object] = await Promise.all([
-    db.cable_lines.toArray(),
+    projectRows(db.cable_lines.toArray()),
     getDirectories(),
     getProjectObject(),
   ])
@@ -534,7 +574,7 @@ export function chainCandidates(task: Task, tasks: Task[]): Task[] {
 
 export async function getGroundMeasurements() {
   const [measurements, directories, object] = await Promise.all([
-    db.ground_measurements.toArray(),
+    projectRows(db.ground_measurements.toArray()),
     getDirectories(),
     getProjectObject(),
   ])

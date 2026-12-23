@@ -1,3 +1,4 @@
+import { projectRows } from "./data"
 import { currentUserId } from "./auth"
 import { addToOutbox, dateTimeForDb, getDirectories, getProjectObject, newId } from "./data"
 import { db, type OutboxRequest } from "./db"
@@ -11,7 +12,7 @@ import type { CableLine, DeviceKind, Panel, PanelDevice, PanelLoad, PanelSnapsho
 
 export async function getPanels() {
   const [panels, devices, directories, object] = await Promise.all([
-    db.panels.toArray(),
+    projectRows(db.panels.toArray()),
     db.panel_devices.toArray(),
     getDirectories(),
     getProjectObject(),
@@ -31,7 +32,7 @@ export async function getPanelData(id: string) {
     db.panel_loads.where("panel").equals(id).toArray(),
     db.panel_snapshots.where("panel").equals(id).toArray(),
     db.price_list.toArray(),
-    db.cable_lines.toArray(),
+    projectRows(db.cable_lines.toArray()),
     getDirectories(),
     getProjectObject(),
   ])
@@ -50,7 +51,17 @@ export async function getPanelData(id: string) {
 
 export type PanelFields = Pick<
   Panel,
-  "name" | "floor" | "room" | "phases" | "rail_rows" | "rail_modules" | "demand_factor" | "comment" | "voltage" | "input_rating" | "options"
+  | "name"
+  | "floor"
+  | "room"
+  | "phases"
+  | "rail_rows"
+  | "rail_modules"
+  | "demand_factor"
+  | "comment"
+  | "voltage"
+  | "input_rating"
+  | "options"
 >
 
 export async function createPanel(objectId: string, fields: PanelFields): Promise<Panel> {
@@ -141,7 +152,9 @@ export async function addDevice(
     const after = num(group[group.length - 1]?.sort ?? under.sort)
     fields.sort = after + 0.5
     // Пересчитываем порядок, чтобы между аппаратами не копились дроби.
-    const ordered = [...sameRow, { id: "__new__", sort: fields.sort } as PanelDevice].sort((a, b) => num(a.sort) - num(b.sort))
+    const ordered = [...sameRow, { id: "__new__", sort: fields.sort } as PanelDevice].sort(
+      (a, b) => num(a.sort) - num(b.sort),
+    )
     ordered.forEach((item, index) => {
       if (item.id === "__new__") fields.sort = index
       else if (num(item.sort) !== index) shifts.push({ device: item, sort: index })
@@ -157,7 +170,12 @@ export async function addDevice(
     await addToOutbox({
       label: `Щит ${panel.name}: добавлен ${t.title.toLowerCase()} ${fields.label}`.trim(),
       requests: [
-        ...shifts.map((shift) => ({ method: "update" as const, collection: "panel_devices", id: shift.device.id, body: { sort: shift.sort } })),
+        ...shifts.map((shift) => ({
+          method: "update" as const,
+          collection: "panel_devices",
+          id: shift.device.id,
+          body: { sort: shift.sort },
+        })),
         { method: "create", collection: "panel_devices", id: device.id, body },
       ],
     })
@@ -199,7 +217,11 @@ export async function deleteDevice(panel: Panel, device: PanelDevice, devices: P
   const children = devices.filter((other) => other.parent === device.id)
   const now = dateTimeForDb(new Date())
   // Потребители удалённого автомата остаются в списке, но становятся неподключёнными.
-  const attached = await db.panel_loads.where("panel").equals(panel.id).filter((load) => load.device === device.id).toArray()
+  const attached = await db.panel_loads
+    .where("panel")
+    .equals(panel.id)
+    .filter((load) => load.device === device.id)
+    .toArray()
   await db.transaction("rw", db.panel_devices, db.panel_loads, db.outbox, async () => {
     for (const child of children) await db.panel_devices.update(child.id, { parent: device.parent, updated: now })
     for (const load of attached) await db.panel_loads.update(load.id, { device: "", updated: now })
@@ -213,7 +235,12 @@ export async function deleteDevice(panel: Panel, device: PanelDevice, devices: P
           id: child.id,
           body: { parent: device.parent },
         })),
-        ...attached.map((load) => ({ method: "update" as const, collection: "panel_loads", id: load.id, body: { device: "" } })),
+        ...attached.map((load) => ({
+          method: "update" as const,
+          collection: "panel_loads",
+          id: load.id,
+          body: { device: "" },
+        })),
         { method: "delete", collection: "panel_devices", id: device.id, body: {} },
       ],
     })
@@ -250,7 +277,13 @@ export async function moveDevice(
 }
 
 // Перетаскивание: аппарат встаёт в ряд row на место index (среди остальных аппаратов ряда).
-export async function moveDeviceTo(panel: Panel, device: PanelDevice, devices: PanelDevice[], row: number, index: number): Promise<void> {
+export async function moveDeviceTo(
+  panel: Panel,
+  device: PanelDevice,
+  devices: PanelDevice[],
+  row: number,
+  index: number,
+): Promise<void> {
   const fromRow = num(device.rail_row)
   const target = devicesInRow(devices, row).filter((item) => item.id !== device.id)
   target.splice(Math.max(0, Math.min(index, target.length)), 0, device)
@@ -277,11 +310,14 @@ export async function setAssembled(panel: Panel, device: PanelDevice, done: bool
 
 // --- Кабель от аппарата ---
 
-export type NewCableFields = Pick<CableLine, "marking" | "to_point" | "floor" | "room" | "cable_brand" | "cores" | "design_length">
+export type NewCableFields = Pick<
+  CableLine,
+  "marking" | "to_point" | "floor" | "room" | "cable_brand" | "cores" | "design_length"
+>
 
 // Новая линия кабельного журнала и привязка её к аппарату одним действием.
 export async function createDeviceCable(panel: Panel, device: PanelDevice, fields: NewCableFields): Promise<void> {
-  const lines = await db.cable_lines.toArray()
+  const lines = await projectRows(db.cable_lines.toArray())
   if (lines.some((line) => line.marking.trim().toLowerCase() === fields.marking.trim().toLowerCase())) {
     throw new Error(`Линия с маркировкой «${fields.marking}» уже есть в кабельном журнале.`)
   }
@@ -344,7 +380,19 @@ function changedFields<T extends object>(record: T, fields: Partial<T>): Record<
 
 export type LoadFields = Pick<
   PanelLoad,
-  "device" | "room" | "kind" | "name" | "power_kw" | "phases" | "wet" | "length_m" | "own_rcd" | "rating" | "leak_ma" | "essential" | "contactor"
+  | "device"
+  | "room"
+  | "kind"
+  | "name"
+  | "power_kw"
+  | "phases"
+  | "wet"
+  | "length_m"
+  | "own_rcd"
+  | "rating"
+  | "leak_ma"
+  | "essential"
+  | "contactor"
 >
 
 export async function createLoad(panel: Panel, loads: PanelLoad[], fields: LoadFields): Promise<void> {
@@ -362,7 +410,11 @@ export async function createLoad(panel: Panel, loads: PanelLoad[], fields: LoadF
 }
 
 // Правка одного или нескольких потребителей одним действием (например, подключить к автомату).
-export async function updateLoads(panel: Panel, label: string, changes: { load: PanelLoad; fields: Partial<LoadFields> }[]): Promise<void> {
+export async function updateLoads(
+  panel: Panel,
+  label: string,
+  changes: { load: PanelLoad; fields: Partial<LoadFields> }[],
+): Promise<void> {
   const updates = changes
     .map(({ load, fields }) => ({ id: load.id, body: changedFields(load, fields) }))
     .filter((item) => Object.keys(item.body).length > 0)
@@ -391,7 +443,12 @@ export async function deleteLoad(panel: Panel, load: PanelLoad): Promise<void> {
 
 // Автосборка: старые аппараты щита удаляются, новые создаются, потребители подключаются
 // к своим автоматам. Всё одним действием: на сервер уйдёт целиком или не уйдёт вовсе.
-export async function applyAutoBuild(panel: Panel, oldDevices: PanelDevice[], loads: PanelLoad[], result: AutoResult): Promise<void> {
+export async function applyAutoBuild(
+  panel: Panel,
+  oldDevices: PanelDevice[],
+  loads: PanelLoad[],
+  result: AutoResult,
+): Promise<void> {
   const now = dateTimeForDb(new Date())
   // Родитель должен появиться раньше аппаратов, которые от него питаются.
   const ids = new Set(result.devices.map((device) => device.id))
@@ -421,10 +478,27 @@ export async function applyAutoBuild(panel: Panel, oldDevices: PanelDevice[], lo
     await addToOutbox({
       label: `Щит ${panel.name}: собран автоматически (${result.devices.length} аппаратов)`,
       requests: [
-        ...(rows !== num(panel.rail_rows) ? [{ method: "update" as const, collection: "panels", id: panel.id, body: { rail_rows: rows } }] : []),
-        ...oldDevices.map((device) => ({ method: "delete" as const, collection: "panel_devices", id: device.id, body: {} })),
-        ...ordered.map(({ id, ...fields }) => ({ method: "create" as const, collection: "panel_devices", id, body: fields })),
-        ...loadChanges.map(({ load, device }) => ({ method: "update" as const, collection: "panel_loads", id: load.id, body: { device } })),
+        ...(rows !== num(panel.rail_rows)
+          ? [{ method: "update" as const, collection: "panels", id: panel.id, body: { rail_rows: rows } }]
+          : []),
+        ...oldDevices.map((device) => ({
+          method: "delete" as const,
+          collection: "panel_devices",
+          id: device.id,
+          body: {},
+        })),
+        ...ordered.map(({ id, ...fields }) => ({
+          method: "create" as const,
+          collection: "panel_devices",
+          id,
+          body: fields,
+        })),
+        ...loadChanges.map(({ load, device }) => ({
+          method: "update" as const,
+          collection: "panel_loads",
+          id: load.id,
+          body: { device },
+        })),
       ],
     })
   })
@@ -433,7 +507,12 @@ export async function applyAutoBuild(panel: Panel, oldDevices: PanelDevice[], lo
 
 // --- Снимки щита ---
 
-export async function createSnapshot(panel: Panel, devices: PanelDevice[], loads: PanelLoad[], name: string): Promise<void> {
+export async function createSnapshot(
+  panel: Panel,
+  devices: PanelDevice[],
+  loads: PanelLoad[],
+  name: string,
+): Promise<void> {
   const now = dateTimeForDb(new Date())
   const settings = {
     phases: panel.phases,
@@ -472,17 +551,32 @@ export async function getSnapshot(id: string) {
   if (!snapshot || !snapshot.data) throw new NotFoundError()
   const panel = await db.panels.get(snapshot.panel)
   if (!panel) throw new NotFoundError()
-  const [cableLines, directories] = await Promise.all([db.cable_lines.toArray(), getDirectories()])
-  return { snapshot, panel: { ...panel, ...snapshot.data.panel } as Panel, devices: snapshot.data.devices, loads: snapshot.data.loads, cableLines, directories }
+  const [cableLines, directories] = await Promise.all([projectRows(db.cable_lines.toArray()), getDirectories()])
+  return {
+    snapshot,
+    panel: { ...panel, ...snapshot.data.panel } as Panel,
+    devices: snapshot.data.devices,
+    loads: snapshot.data.loads,
+    cableLines,
+    directories,
+  }
 }
 
 // Вернуть щит к снимку: аппараты и потребители заменяются сохранёнными, настройки щита тоже.
 // Кабели, которых уже нет в журнале, отвязываются.
-export async function restoreSnapshot(panel: Panel, devices: PanelDevice[], loads: PanelLoad[], snapshot: PanelSnapshot): Promise<void> {
+export async function restoreSnapshot(
+  panel: Panel,
+  devices: PanelDevice[],
+  loads: PanelLoad[],
+  snapshot: PanelSnapshot,
+): Promise<void> {
   if (!snapshot.data) return
   const now = dateTimeForDb(new Date())
   const lineIds = new Set(await db.cable_lines.toCollection().primaryKeys())
-  const newDevices = snapshot.data.devices.map((device) => ({ ...device, cable_line: lineIds.has(device.cable_line) ? device.cable_line : "" }))
+  const newDevices = snapshot.data.devices.map((device) => ({
+    ...device,
+    cable_line: lineIds.has(device.cable_line) ? device.cable_line : "",
+  }))
   const deviceIds = new Set(newDevices.map((device) => device.id))
   // Родители раньше детей: иначе сервер не примет ссылку на ещё не созданный аппарат.
   const ordered: PanelDevice[] = []
@@ -498,7 +592,10 @@ export async function restoreSnapshot(panel: Panel, devices: PanelDevice[], load
     }
     if (ordered.length === before) break
   }
-  const newLoads = snapshot.data.loads.map((load) => ({ ...load, device: deviceIds.has(load.device) ? load.device : "" }))
+  const newLoads = snapshot.data.loads.map((load) => ({
+    ...load,
+    device: deviceIds.has(load.device) ? load.device : "",
+  }))
   const strip = <T extends { created: string; updated: string; id: string }>(record: T) => {
     const { created: _created, updated: _updated, id: _id, ...fields } = record
     return fields
@@ -516,9 +613,24 @@ export async function restoreSnapshot(panel: Panel, devices: PanelDevice[], load
       requests: [
         { method: "update", collection: "panels", id: panel.id, body: settings as Record<string, unknown> },
         ...loads.map((load) => ({ method: "delete" as const, collection: "panel_loads", id: load.id, body: {} })),
-        ...devices.map((device) => ({ method: "delete" as const, collection: "panel_devices", id: device.id, body: {} })),
-        ...ordered.map((device) => ({ method: "create" as const, collection: "panel_devices", id: device.id, body: strip(device) })),
-        ...newLoads.map((load) => ({ method: "create" as const, collection: "panel_loads", id: load.id, body: strip(load) })),
+        ...devices.map((device) => ({
+          method: "delete" as const,
+          collection: "panel_devices",
+          id: device.id,
+          body: {},
+        })),
+        ...ordered.map((device) => ({
+          method: "create" as const,
+          collection: "panel_devices",
+          id: device.id,
+          body: strip(device),
+        })),
+        ...newLoads.map((load) => ({
+          method: "create" as const,
+          collection: "panel_loads",
+          id: load.id,
+          body: strip(load),
+        })),
       ],
     })
   })
@@ -532,7 +644,10 @@ export async function updatePrice(item: PriceItem, fields: Pick<PriceItem, "pric
   if (Object.keys(body).length === 0) return
   await db.transaction("rw", db.price_list, db.outbox, async () => {
     await db.price_list.update(item.id, { ...body, updated: dateTimeForDb(new Date()) })
-    await addToOutbox({ label: `Цены: ${item.title}`, requests: [{ method: "update", collection: "price_list", id: item.id, body }] })
+    await addToOutbox({
+      label: `Цены: ${item.title}`,
+      requests: [{ method: "update", collection: "price_list", id: item.id, body }],
+    })
   })
   void requestSync()
 }

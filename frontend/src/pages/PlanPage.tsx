@@ -1,3 +1,4 @@
+import { HideDone, useHideDone } from "../components/HideDone"
 import { importOutlines } from "../lib/roomOutline"
 import { useCurrentUser } from "../lib/auth"
 import { RoomPassport } from "../components/RoomPassport"
@@ -45,6 +46,7 @@ export default function PlanPage() {
 }
 function FloorPlan({ id }: { id: string }) {
   const navigate = useNavigate()
+  const [hidden, setHidden] = useHideDone()
   const [muted, mute] = useState<string[]>([])
   const admin = useCurrentUser()?.is_admin
   const [importResult, setResult] = useState("")
@@ -115,6 +117,7 @@ function FloorPlan({ id }: { id: string }) {
   const markers = tasks
     .filter(
       (task) =>
+        (!hidden || task.status !== "done" || task.id === selectedId) &&
         hasPlanPoint(task) &&
         !muted.includes(task.system) &&
         (!system || task.system === system) &&
@@ -311,6 +314,13 @@ function FloorPlan({ id }: { id: string }) {
         {url && (
           <details className="map-legend" ref={legend}>
             <summary>Слои плана</summary>
+            <HideDone
+              hidden={hidden}
+              change={(v) => {
+                if (v && selectedTask?.status === "done") setSelectedId(null)
+                setHidden(v)
+              }}
+            />
             <label>
               <input type="checkbox" checked={numbers} onChange={() => showNumbers(!numbers)} />
               Помещения
@@ -476,6 +486,7 @@ function FloorPlan({ id }: { id: string }) {
               </>
             ) : shownRoom ? (
               <RoomPassport
+                hideDone={hidden}
                 key={shownRoom.id}
                 room={shownRoom}
                 close={() => {
@@ -512,7 +523,7 @@ function FloorPlan({ id }: { id: string }) {
                 {floorRooms.map((r) => (
                   <button key={r.id} onClick={() => showRoom(r.id)}>
                     {r.name}
-                    <span>{tasks.filter((t) => t.room === r.id).length} зад.</span>
+                    <span>{tasks.filter((t) => t.room === r.id && (!hidden || t.status !== "done")).length} зад.</span>
                   </button>
                 ))}
               </div>

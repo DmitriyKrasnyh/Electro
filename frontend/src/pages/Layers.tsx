@@ -1,3 +1,5 @@
+import { HideDone, useHideDone } from "../components/HideDone"
+import "./layers.css"
 import { lineLength, snapPoint } from "../lib/metrics"
 import { useOperations, records } from "../lib/operations"
 import { useEffect, useState } from "react"
@@ -37,11 +39,28 @@ type Shape = {
 }
 const badges = { panel: "Щ", equipment: "О", photo: "Ф", cable: "К" }
 const colors = { panel: "bg-yellow-300", equipment: "bg-cyan-300", photo: "bg-fuchsia-200", cable: "bg-orange-300" }
+function validShapes(input: unknown): Shape[] {
+  if (!Array.isArray(input)) return []
+  return input.filter(
+    (s) =>
+      s &&
+      Object.hasOwn(badges, s.kind) &&
+      typeof s.title === "string" &&
+      Array.isArray(s.points) &&
+      s.points.length > 0 &&
+      s.points.every(
+        (p: Point) =>
+          Number.isFinite(p?.x) && Number.isFinite(p?.y) && p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100,
+      ),
+  )
+}
 const kinds = Object.keys(layers) as Kind[]
 export default function Layers() {
   const { id = "" } = useParams()
   const user = useCurrentUser()
-  const { data } = useLoad(async () => {
+  const [hidden, setHidden] = useHideDone()
+  const [query, search] = useState("")
+  const { data, error: loadError } = useLoad(async () => {
     const base = await getPlanData(id)
     const [panels, site, photos] = await Promise.all([
       db.panels.toArray(),
@@ -89,7 +108,7 @@ export default function Layers() {
     return { scales, editions }
   })
   const editions = config.data?.editions.filter((e) => e.floor === id && e.plan === sheet) ?? []
-  const shapes = editions.find((e) => e.id === edition)?.features ?? live
+  const shapes = edition ? validShapes(editions.find((e) => e.id === edition)?.features) : live
   const metres = config.data?.scales.find((e) => e.id === id && e.plan === sheet)?.metres
   useEffect(() => {
     if (!url) return
@@ -158,7 +177,11 @@ export default function Layers() {
     async function readShapes() {
       const saved = await db.meta.get(cacheKey)
       if (saved && active) {
-        setShapes(JSON.parse(saved.value))
+        try {
+          setShapes(validShapes(JSON.parse(saved.value)))
+        } catch {
+          setShapes([])
+        }
         setCached(true)
       }
       await supabase
@@ -177,9 +200,7 @@ export default function Layers() {
           else {
             setCached(false)
             if (sheet) void db.meta.put({ key: cacheKey, value: JSON.stringify(data) })
-            setShapes(
-              (data as Shape[]).filter((s) => s.points.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y))),
-            )
+            setShapes(validShapes(data))
           }
         })
     }
@@ -190,6 +211,7 @@ export default function Layers() {
   }, [id, version, sheet])
   const rooms = data?.directories.rooms.filter((r) => r.floor === id) ?? []
   const labels: (PlanLabel & { kind: Kind; title: string; link?: string; file?: string; shape?: Shape })[] = []
+  const counts = new Map<Kind, number>()
   function add(
     type: Kind,
     uid: string,
@@ -201,7 +223,9 @@ export default function Layers() {
     file?: string,
     shape?: Shape,
   ) {
-    if (visible.includes(type) && (point.x || point.y))
+    if (!(point.x || point.y)) return
+    counts.set(type, (counts.get(type) ?? 0) + 1)
+    if (visible.includes(type))
       labels.push({
         kind: type,
         id: type + uid,
@@ -219,7 +243,8 @@ export default function Layers() {
   for (const r of rooms)
     add("room", r.id, r.name, { x: r.plan_x, y: r.plan_y }, r.name.split(" ")[0], "bg-white", "/rooms/" + r.id)
   for (const t of data?.tasks ?? [])
-    add("task", t.id, t.title, { x: t.plan_x, y: t.plan_y }, "З", "bg-blue-700 text-white", "/tasks/" + t.id)
+    if (!hidden || t.status !== "done")
+      add("task", t.id, t.title, { x: t.plan_x, y: t.plan_y }, "З", "bg-blue-700 text-white", "/tasks/" + t.id)
   for (const p of data?.panels ?? []) {
     const r = rooms.find((r) => r.id === p.room)
     if (r && !shapes.some((s) => s.kind === "panel" && s.ref === p.id))
@@ -255,6 +280,27 @@ export default function Layers() {
       s,
     )
   const chosen = labels.find((l) => l.id === selected)
+  const groups = new Map<string, typeof labels>()
+  for (const label of labels) {
+    const key = label.x + "," + label.y
+    const group = groups.get(key) ?? []
+    group.push(label)
+    groups.set(key, group)
+  }
+  const nearby = chosen ? (groups.get(chosen.x + "," + chosen.y) ?? []) : []
+  const pins = Array.from(groups.values(), (group) => {
+    const active = group.find((item) => item.highlighted)
+    if (active || group.length === 1) return active ?? group[0]
+    return { ...group[0], text: group[0].text + " +" + (group.length - 1) }
+  })
+  const results = labels.filter((l) =>
+    (layers[l.kind] + " " + l.title).toLowerCase().includes(query.toLowerCase().trim()),
+  )
+  function choose(key: string) {
+    setSelected(key)
+    search("")
+    setWide(false)
+  }
   const paths = shapes
     .filter((s) => s.kind === "cable" && visible.includes("cable") && s.id !== editing?.id)
     .map((s) => ({ points: s.points, color: chosen?.shape === s ? "#0369a1" : s.color, thickness: s.thickness }))
@@ -306,9 +352,9 @@ export default function Layers() {
     setVersion((v) => v + 1)
   }
   return (
-    <div className="flex h-dvh flex-col">
-      {!wide && <PageHeader title="Слои плана" backTo={`/floors/${id}/plan`} />}
-      <div className="flex gap-2 overflow-auto bg-white p-2">
+    <div className="layer-editor" data-wide={wide}>
+      {!wide && <PageHeader title="Слои плана" subtitle={data?.floor.name} backTo={`/floors/${id}/plan`} />}
+      <div className="layer-bar">
         <button className="btn" onClick={() => setWide(!wide)}>
           {wide ? "Вернуться" : "Развернуть"}
         </button>
@@ -321,40 +367,45 @@ export default function Layers() {
           kinds.map((k) => (
             <button
               key={k}
-              className={"btn min-h-10 " + (visible.includes(k) ? "btn-primary" : "")}
+              className="layer-toggle"
               aria-pressed={visible.includes(k)}
-              onClick={() => setVisible(visible.includes(k) ? visible.filter((t) => t !== k) : [...visible, k])}
+              disabled={kind === k}
+              onClick={() => {
+                if (chosen?.kind === k) setSelected("")
+                setVisible(visible.includes(k) ? visible.filter((t) => t !== k) : [...visible, k])
+              }}
             >
-              {layers[k]}
+              {layers[k]} <span>{counts.get(k) ?? 0}</span>
             </button>
           ))}
       </div>
-      <main className="relative min-h-0 flex-1">
+      <main className="map-canvas relative min-h-0 min-w-0">
         {url ? (
           <PlanViewer
+            key={url}
             imageUrl={url}
+            floorId={id}
             paths={paths}
-            labels={labels}
+            labels={pins}
             markers={[]}
-            focus={null}
+            focus={chosen ?? null}
             selectedId={null}
             draft={points.at(-1) ?? null}
-            onTapLabel={
-              kind || calibrate
-                ? undefined
-                : (id) => {
-                    setSelected(id)
-                    setWide(false)
-                  }
-            }
+            onTapLabel={kind || calibrate ? undefined : choose}
             onTapPlan={tap}
           />
         ) : (
-          <p>{failed ? "План недоступен" : "Загрузка плана…"}</p>
+          <p>
+            {failed || loadError
+              ? "План недоступен"
+              : data && !data.floor.plan
+                ? "Для этажа ещё не загружен план."
+                : "Загрузка плана…"}
+          </p>
         )}
       </main>
       {!wide && (
-        <div className="max-h-[45dvh] space-y-2 overflow-auto bg-white p-3">
+        <div className="layer-tools space-y-3" key={kind ?? (calibrate ? "scale" : selected)}>
           {message && <p role="alert">{message}</p>}
           {cached && (
             <button
@@ -505,7 +556,49 @@ export default function Layers() {
             </>
           ) : (
             <>
-              <select className="field" value={chosen?.id ?? ""} onChange={(e) => setSelected(e.target.value)}>
+              <div className="flex items-center justify-between">
+                <strong>Метки · {labels.length}</strong>
+                <button
+                  className="underline"
+                  onClick={() => {
+                    setVisible(kinds)
+                    choose("")
+                  }}
+                >
+                  Все слои
+                </button>
+              </div>
+              <HideDone
+                hidden={hidden}
+                change={(v) => {
+                  if (chosen?.kind === "task") choose("")
+                  setHidden(v)
+                }}
+              />
+              <input
+                className="field"
+                type="search"
+                placeholder="Номер, название или тип метки"
+                aria-label="Поиск меток"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              {query && (
+                <div className="layer-results">
+                  {results.slice(0, 30).map((l) => (
+                    <button key={l.id} onClick={() => choose(l.id)}>
+                      {layers[l.kind]} · {l.title}
+                    </button>
+                  ))}
+                  {!results.length && <p>В выбранных слоях меток не найдено</p>}
+                </div>
+              )}
+              <select
+                aria-label="Выбрать метку"
+                className="field"
+                value={chosen?.id ?? ""}
+                onChange={(e) => choose(e.target.value)}
+              >
                 <option value="">Все метки ({labels.length})</option>
                 {labels.map((l) => (
                   <option value={l.id} key={l.id}>
@@ -515,7 +608,22 @@ export default function Layers() {
               </select>
               {chosen && (
                 <div className="space-y-2">
-                  <strong>{chosen.title}</strong>
+                  <div className="flex items-center justify-between gap-2">
+                    <strong>{chosen.title}</strong>
+                    <button className="btn" aria-label="Закрыть метку" onClick={() => choose("")}>
+                      ×
+                    </button>
+                  </div>
+                  {nearby.length > 1 && (
+                    <div className="layer-results">
+                      <small>В этой точке</small>
+                      {nearby.map((l) => (
+                        <button key={l.id} aria-pressed={l.id === chosen.id} onClick={() => choose(l.id)}>
+                          {layers[l.kind]} · {l.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {chosen.link && (
                     <Link className="btn" to={chosen.link}>
                       Открыть
@@ -564,56 +672,59 @@ export default function Layers() {
                   )}
                 </div>
               )}
-              <div className="chips">
-                <select
-                  aria-label="Редакции"
-                  className="field"
-                  value={edition}
-                  onChange={(e) => {
-                    setEdition(e.target.value)
-                    setSelected("")
-                  }}
-                >
-                  <option value="">Текущая разметка</option>
-                  {editions.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.title}
-                    </option>
-                  ))}
-                </select>
-                {user?.is_admin && !edition && (
-                  <>
-                    <button
-                      disabled={config.busy || !url}
-                      onClick={() => {
-                        reset()
-                        setCalibrate(true)
-                      }}
-                    >
-                      {metres ? "Уточнить масштаб" : "Задать масштаб"}
-                    </button>
-                    <button
-                      disabled={config.busy || !url || !shapes.length}
-                      onClick={() => {
-                        const name = prompt("Название редакции разметки")
-                        if (name?.trim())
-                          void config.run(() =>
-                            supabase
-                              .from("plan_editions")
-                              .insert({ floor: id, title: name.trim(), plan: sheet, features: shapes }),
-                          )
-                      }}
-                    >
-                      Сохранить редакцию
-                    </button>
-                  </>
-                )}
-              </div>
-              {!edition && (
-                <div className="flex gap-2 overflow-auto">
+              <details open={!!edition}>
+                <summary>Масштаб и редакции</summary>
+                <div className="chips">
+                  <select
+                    aria-label="Редакции"
+                    className="field"
+                    value={edition}
+                    onChange={(e) => {
+                      setEdition(e.target.value)
+                      setSelected("")
+                    }}
+                  >
+                    <option value="">Текущая разметка</option>
+                    {editions.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.title}
+                      </option>
+                    ))}
+                  </select>
+                  {user?.is_admin && !edition && (
+                    <>
+                      <button
+                        disabled={config.busy || !url}
+                        onClick={() => {
+                          reset()
+                          setCalibrate(true)
+                        }}
+                      >
+                        {metres ? "Уточнить масштаб" : "Задать масштаб"}
+                      </button>
+                      <button
+                        disabled={config.busy || !url || !shapes.length}
+                        onClick={() => {
+                          const name = prompt("Название редакции разметки")
+                          if (name?.trim())
+                            void config.run(() =>
+                              supabase
+                                .from("plan_editions")
+                                .insert({ floor: id, title: name.trim(), plan: sheet, features: shapes }),
+                            )
+                        }}
+                      >
+                        Сохранить редакцию
+                      </button>
+                    </>
+                  )}
+                </div>
+              </details>
+              {!edition && url && (
+                <div className="layer-add">
                   {(Object.keys(badges) as FeatureKind[]).map((k) => (
                     <button
-                      className={"btn " + colors[k]}
+                      className="btn"
                       key={k}
                       onClick={() => {
                         reset()

@@ -1,3 +1,4 @@
+import { projectRows, getTasks } from "../lib/data"
 import { Media } from "../components/PortalMedia"
 import { useEffect } from "react"
 import { useState } from "react"
@@ -25,11 +26,11 @@ async function reportData() {
   const [project, dirs, tasks, history, lines, photos, site] = await Promise.all([
     getProjectObject(),
     getDirectories(),
-    db.tasks.toArray(),
+    getTasks(),
     db.task_history.toArray(),
-    db.cable_lines.toArray(),
+    projectRows(db.cable_lines.toArray()),
     db.photos.toArray(),
-    db.site_photos.toArray(),
+    projectRows(db.site_photos.toArray()),
   ])
   const byTask = new Map(tasks.map((t) => [t.id, t]))
   const entries: (Entry & { date: string; room: string; file?: string; local?: File; id: string })[] = []

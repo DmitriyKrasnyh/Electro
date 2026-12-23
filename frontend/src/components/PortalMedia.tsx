@@ -6,13 +6,18 @@ import type { Asset } from "../lib/portal"
 // Загружаем только выбранный файл с действующей авторизацией, без кэша фото бригады.
 export function FilePreview({
   asset,
+  previous,
+  next,
   close,
   bucket = "room" in asset ? "photos" : "documents",
 }: {
+  previous?: () => void
+  next?: () => void
   asset: Asset
   close: () => void
   bucket?: "photos" | "documents" | "plans"
 }) {
+  const start = useRef<number | null>(null)
   const photo = bucket === "photos" || (bucket === "plans" && !asset.file.toLowerCase().endsWith(".pdf"))
   const [url, setUrl] = useState("")
   const [failed, setFailed] = useState(false)
@@ -36,6 +41,16 @@ export function FilePreview({
   return (
     <div
       role="dialog"
+      onTouchStart={(e) => {
+        start.current = e.touches.length === 1 ? e.touches[0].clientX : null
+      }}
+      onTouchEnd={(e) => {
+        if (start.current === null) return
+        const dx = e.changedTouches[0].clientX - start.current
+        start.current = null
+        if (dx > 65) previous?.()
+        if (dx < -65) next?.()
+      }}
       aria-modal="true"
       aria-label={asset.title}
       className="fixed inset-0 z-30 flex flex-col gap-2 bg-gray-950 p-3 text-white"
@@ -46,6 +61,23 @@ export function FilePreview({
           Закрыть
         </button>
       </div>
+      {url && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {previous && (
+            <button className="min-h-12" onClick={previous}>
+              ← Назад
+            </button>
+          )}
+          <a className="p-3 underline" href={url} download={asset.title + "." + (asset.file.split(".").pop() || "")}>
+            Скачать
+          </a>
+          {next && (
+            <button className="min-h-12" onClick={next}>
+              Далее →
+            </button>
+          )}
+        </div>
+      )}
       {failed ? (
         <p>Файл недоступен. Проверьте подключение и обновите список.</p>
       ) : !url ? (

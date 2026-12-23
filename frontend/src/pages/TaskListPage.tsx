@@ -1,3 +1,4 @@
+import { HideDone, useHideDone } from "../components/HideDone"
 import { isCrewMember } from "../lib/auth"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
 import { AddTaskButton } from "../components/AddTaskButton"
@@ -16,6 +17,7 @@ import { STATUS_LABELS, SYSTEM_LABELS, TASK_STATUSES, isTaskSystem, type TaskSys
 const NO_ASSIGNEE = "none"
 
 export default function TaskListPage() {
+  const [hidden, setHidden] = useHideDone()
   const { system } = useParams()
   // Фильтры лежат в адресе страницы: они сохранятся при возврате из карточки задачи.
   const [params, setParams] = useSearchParams()
@@ -59,6 +61,7 @@ export default function TaskListPage() {
   const tasks = sortTasks(
     (data?.tasks ?? []).filter((task) => {
       if (floor && task.floor !== floor) return false
+      if (hidden && status !== "done" && task.status === "done") return false
       if (status && task.status !== status) return false
       if (blockedOnly && !task.blocked) return false
       if (assignee === NO_ASSIGNEE) return task.assignee === ""
@@ -84,14 +87,17 @@ export default function TaskListPage() {
                 Замеры сопротивления заземления
               </Link>
             )}
+            <HideDone
+              hidden={hidden && status !== "done"}
+              change={(v) => {
+                setHidden(v)
+                if (status === "done") setFilter("status", "")
+              }}
+            />
             <section className="panel grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label className="block min-w-0">
                 <span className="label">Этаж</span>
-                <select
-                  className="field"
-                  value={floor}
-                  onChange={(event) => setFilter("floor", event.target.value)}
-                >
+                <select className="field" value={floor} onChange={(event) => setFilter("floor", event.target.value)}>
                   <option value="">Все</option>
                   {data.directories.floors.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -103,11 +109,7 @@ export default function TaskListPage() {
 
               <label className="block min-w-0">
                 <span className="label">Статус</span>
-                <select
-                  className="field"
-                  value={status}
-                  onChange={(event) => setFilter("status", event.target.value)}
-                >
+                <select className="field" value={status} onChange={(event) => setFilter("status", event.target.value)}>
                   <option value="">Все</option>
                   {TASK_STATUSES.map((item) => (
                     <option key={item} value={item}>

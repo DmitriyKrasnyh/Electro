@@ -1,3 +1,4 @@
+import { projectRows, getTasks } from "./data"
 import { readIds, saveIds } from "./preferences"
 import { createContext, useContext, useState, useEffect } from "react"
 import { db } from "./db"
@@ -60,7 +61,7 @@ export function useAlertFeed() {
     const items: Notice[] = []
     const soon = new Date()
     soon.setDate(soon.getDate() + 2)
-    for (const t of await db.tasks.toArray()) {
+    for (const t of await getTasks()) {
       const link = "/tasks/" + t.id
       const add = (reason: string) =>
         items.push({ id: t.id + t.updated + reason, title: reason + " · " + t.title, link, time: t.updated })
@@ -73,7 +74,7 @@ export function useAlertFeed() {
       if (isOverdue(t)) add("Срок прошёл")
       else if (t.due_date && t.due_date <= soon.toLocaleDateString("sv-SE")) add("До " + t.due_date)
     }
-    for (const d of await db.documents.toArray())
+    for (const d of await projectRows(db.documents.toArray()))
       items.push({ id: d.id + d.updated, title: "Документ · " + d.title, link: "/documents/" + d.id, time: d.updated })
     for (const row of await db.outbox.toArray())
       if (row.failed || Date.now() - Date.parse(row.createdAt) > 60000)

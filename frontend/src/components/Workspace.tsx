@@ -1,6 +1,9 @@
+import { HideDone, useHideDone } from "../components/HideDone"
 import { useEffect, useState, type ReactNode } from "react"
 import { Link, NavLink, useLocation, useSearchParams } from "react-router"
 import {
+  Search,
+  ChevronRight,
   Cross,
   Building2,
   House,
@@ -10,8 +13,8 @@ import {
   Menu,
   CalendarDays,
   Warehouse,
+  ShoppingCart,
   QrCode,
-  Wallet,
   Bell,
   Sun,
   Moon,
@@ -36,7 +39,7 @@ import { getTasks, getDirectories, waitingOn } from "../lib/data"
 import { isOverdue, sortTasks } from "../lib/format"
 import { PageHeader } from "./PageHeader"
 import { SYSTEM_LABELS } from "../types"
-import { AlertContext, useAlertFeed } from "../lib/alerts"
+import { AlertContext, useAlerts, useAlertFeed } from "../lib/alerts"
 const routes: [string, string, LucideIcon, boolean?][] = [
   ["/", "Главная", House],
   ["/tasks", "Задачи", ClipboardList],
@@ -46,8 +49,8 @@ const routes: [string, string, LucideIcon, boolean?][] = [
   ["/objects", "Объекты", Building2],
   ["/alerts", "Уведомления", Bell],
   ["/calendar", "График", CalendarDays],
+  ["/purchases", "Закупка", ShoppingCart],
   ["/warehouse", "Склад", Warehouse],
-  ["/costs", "Объёмы и стоимость", Wallet, true],
   ["/labels", "Маркировка", QrCode],
   ["/reports", "Журнал и фотоотчёты", BookOpen],
   ["/cables", "Кабельный журнал", Network],
@@ -135,25 +138,72 @@ export function Workspace({ children }: { children: ReactNode }) {
     </AlertContext.Provider>
   )
 }
+const moreGroups = [
+  { title: "Быстрый доступ", paths: ["/documents", "/alerts", "/calendar", "/purchases"] },
+  { title: "Объект и работы", paths: ["/objects", "/directories", "/warehouse", "/hidden-works", "/reports"] },
+  { title: "Электрика", paths: ["/panels", "/cables", "/labels", "/grounding"] },
+  { title: "Управление и настройки", paths: ["/admin", "/sync", "/password"] },
+]
+
 export function More() {
   const user = useCurrentUser()
+  const { unread } = useAlerts()
+  const [params, setParams] = useSearchParams()
+  const query = params.get("q") ?? ""
+  const search = query.trim().toLowerCase().replaceAll("ё", "е")
+  useRestoreScroll(true)
+  const groups = moreGroups.map(({ title, paths }) => ({
+    title,
+    items: paths.flatMap((path) => {
+      const route = routes.find(([url]) => url === path)
+      if (!route || (route[3] && !user?.is_admin)) return []
+      return (title + " " + route[1]).toLowerCase().replaceAll("ё", "е").includes(search) ? [route] : []
+    }),
+  }))
   return (
     <>
-      <PageHeader title="Разделы" right={<Theme />} />
-      <main className="page menu-grid">
-        {[routes[3], ...routes.slice(5)].map(([path, name, Icon, admin]) =>
-          admin && !user?.is_admin ? null : (
-            <Link className="panel" key={path} to={path}>
-              <Icon />
-              {name}
-            </Link>
+      <PageHeader title="Ещё" subtitle={user?.name} right={<Theme />} />
+      <main className="page more-page">
+        <label className="more-search">
+          <Search size={20} aria-hidden />
+          <input
+            className="field"
+            type="search"
+            placeholder="Найти раздел"
+            aria-label="Найти раздел"
+            value={query}
+            onChange={({ target }) => setParams(target.value ? { q: target.value } : {}, { replace: true })}
+          />
+        </label>
+        {groups.map(({ title, items }, index) =>
+          items.length > 0 && (
+            <section key={title}>
+              <h2 className={index === 0 ? "sr-only" : ""}>{title}</h2>
+              <div className={index === 0 && !search ? "more-shortcuts" : "more-list"}>
+                {items.map(([path, name, Icon]) => (
+                  <Link key={path} to={path}>
+                    <Icon size={21} aria-hidden />
+                    <span>{name}</span>
+                    {path === "/alerts" && unread > 0 && <b><span className="sr-only">Непрочитанных </span>{unread}</b>}
+                    <ChevronRight className="more-arrow" size={18} aria-hidden />
+                  </Link>
+                ))}
+              </div>
+            </section>
           ),
+        )}
+        {groups.every(({ items }) => !items.length) && (
+          <div className="text-center" role="status">
+            <p className="mb-3">Раздел не найден</p>
+            <button className="btn" onClick={() => setParams({}, { replace: true })}>Показать все разделы</button>
+          </div>
         )}
       </main>
     </>
   )
 }
 export function AllTasks() {
+  const [hidden, setHidden] = useHideDone()
   const user = useCurrentUser()
   const { data, error, reload } = useLoad(async () => {
     const [tasks, directories] = await Promise.all([getTasks(), getDirectories()])
@@ -166,7 +216,7 @@ export function AllTasks() {
   const [params, setParams] = useSearchParams()
   const q = params.get("q") ?? ""
   const filters = ["Открытые", "Мои", "Просрочены", "Блокировки", "Сданные", "Все"]
-  const filter = filters.find((f) => f === params.get("filter")) ?? filters[0]
+  const filter = filters.find((f) => f === params.get("filter")) ?? (hidden ? "Открытые" : "Все")
   function change(key: string, value: string) {
     const copy = new URLSearchParams(params)
     if (value) copy.set(key, value)
@@ -222,7 +272,11 @@ export function AllTasks() {
             className="field flex-1"
             aria-label="Фильтр задач"
             value={filter}
-            onChange={(e) => change("filter", e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value
+              if (["Все", "Сданные", "Открытые"].includes(v)) setHidden(v === "Открытые")
+              change("filter", v)
+            }}
           >
             {filters.map((f) => (
               <option key={f}>{f}</option>
@@ -230,6 +284,13 @@ export function AllTasks() {
           </select>
           <span aria-live="polite">Задач: {tasks?.length ?? "…"}</span>
         </div>
+        <HideDone
+          hidden={filter !== "Все" && filter !== "Сданные"}
+          change={(v) => {
+            setHidden(v)
+            change("filter", v ? "Открытые" : "Все")
+          }}
+        />
         {tasks && tasks.length > 0 && (
           <div className="cp-columns">
             <span>Задача</span>

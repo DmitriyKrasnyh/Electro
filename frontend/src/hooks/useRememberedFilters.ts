@@ -1,3 +1,4 @@
+import { activeProject } from "../lib/project"
 import { useEffect, useRef } from "react"
 import { useSearchParams } from "react-router"
 
@@ -7,7 +8,7 @@ import { useSearchParams } from "react-router"
 // skipWhen: другие параметры, при которых сохранённое тоже не подставляем (например, поиск по ссылке).
 export function useRememberedFilters(key: string, names: string[], skipWhen: string[] = []) {
   const [params, setParams] = useSearchParams()
-  const storageKey = `electro:filters:${key}`
+  const storageKey = `electro:filters:${activeProject()}:${key}`
   const restored = useRef(false)
 
   useEffect(() => {
@@ -16,7 +17,9 @@ export function useRememberedFilters(key: string, names: string[], skipWhen: str
     if ([...names, ...skipWhen].some((name) => params.has(name))) return
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Record<string, string>
-      const entries = Object.entries(saved).filter(([name, value]) => names.includes(name) && typeof value === "string" && value)
+      const entries = Object.entries(saved).filter(
+        ([name, value]) => names.includes(name) && typeof value === "string" && value,
+      )
       if (entries.length === 0) return
       setParams(
         (current) => {

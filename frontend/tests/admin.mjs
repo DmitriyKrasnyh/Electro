@@ -45,6 +45,7 @@ const tables = {
   ],
   photos: [{ id: "p", file: "p.png", task: "t", type: "after", author: "a", taken_at: now }],
 }
+const manager = { id: "u", username: "viewer", org: org.name, name: "Сотрудник", projects: ["o"] }
 const api = {
   user,
   electro_access: "crew",
@@ -64,7 +65,7 @@ await page.addInitScript(
     localStorage.setItem(
       "electro-auth",
       JSON.stringify({
-        user,
+        user: sessionStorage.getItem("employee") ? { ...user, id: "staff", email: "worker@brigada.local" } : user,
         access_token: "test",
         refresh_token: "demo",
         expires_at: Math.floor(Date.now() / 1000) + 3600,
@@ -79,6 +80,35 @@ await page.route("**/*", async (r) => {
   const key = new URL(url).pathname.split("/").pop()
   if (url.includes("/object/photos/publications/") && r.request().method() === "POST")
     return r.fulfill({ json: { Key: "photos/publications/" + key } })
+  if (key === "project_portal") {
+    const { project_id } = r.request().postDataJSON()
+    if (project_id === "second")
+      return r.fulfill({
+        json: {
+          ...api.portal_data,
+          id: "second",
+          name: "Второй проект",
+          rooms: [],
+          floors: [],
+          photos: [],
+          documents: [],
+        },
+      })
+    return r.fulfill({ json: api.portal_data })
+  }
+  if (key === "project_admin") {
+    const { action, payload } = r.request().postDataJSON()
+    if (action === "set") {
+      assert.equal(payload.manager, "u")
+      manager.projects = payload.enabled ? [payload.project] : []
+    }
+    let created = null
+    if (action === "create") {
+      created = { id: "second", name: payload.name, address: payload.address, created: now, updated: now }
+      tables.objects.push(created)
+    }
+    return r.fulfill({ json: { managers: [manager], created } })
+  }
   if (key === "publications") {
     const { action, payload } = r.request().postDataJSON()
     if (action === "preview") return r.fulfill({ json: { ...api.portal_data, permissions: org } })
@@ -136,13 +166,35 @@ try {
   await page.locator(".cp-ring").waitFor()
   assert.equal(await page.locator(".cp-stats a").count(), 6)
   await check("dashboard")
+  await page.locator('.rail a[href="/more"]').click()
+  const searchMenu = page.getByLabel("Найти раздел")
+  await page.locator('.more-page a[href="/admin"]').waitFor()
+  await check("more")
+  assert.equal(await page.locator(".more-page a").count(), 16)
+  await searchMenu.fill("отчеты")
+  await page.locator('.more-page a[href="/reports"]:only-child').waitFor()
+  await searchMenu.fill("нет такого раздела")
+  await click("Показать все разделы")
+  await page.locator(".more-shortcuts").waitFor()
+  await page.locator('.rail nav a[href="/"]').click()
+  await page.locator(".cp-ring").waitFor()
   await page.setViewportSize({ width: 1366, height: 830 })
   await check("desktop")
   await page.locator(".cp-ring").click()
   await page.locator(".cp-register .cp-task").first().waitFor()
   await check("registry")
   await page.locator('.rail a[href="/objects"]').click()
-  await page.locator(".buildings .btn").first().click()
+  assert.equal(await page.locator('a[href="/costs"]').count(), 0)
+  await page.locator(".project-access summary").click()
+  const access = page.locator(".project-access input[type=checkbox]")
+  await access.waitFor()
+  assert.equal(await access.isChecked(), true)
+  await access.click()
+  await page.locator(".project-access input:not(:checked):enabled").waitFor()
+  assert.deepEqual(manager.projects, [])
+  await access.click()
+  await page.locator(".project-access input:checked:enabled").waitFor()
+  await page.locator(".buildings .project-actions .btn").first().click()
   await page.getByRole("application", { name: "План этажа" }).waitFor()
   await page.locator(".map-canvas polyline").waitFor()
   await page.locator(".map-legend summary").click()
@@ -162,17 +214,15 @@ try {
   await page.locator(".selected-room polygon").first().waitFor()
   await check("passport")
   const contour = page.locator(".selected-room polygon").first()
-  await page
-    .getByLabel("Загрузить контуры")
-    .setInputFiles({
-      name: "room.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(
-        JSON.stringify({
-          f: { width: 1000, top: 0, height: 700, rooms: { 101: [300, 50, 530, 50, 530, 385, 300, 385] } },
-        }),
-      ),
-    })
+  await page.getByLabel("Загрузить контуры").setInputFiles({
+    name: "room.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        f: { width: 1000, top: 0, height: 700, rooms: { 101: [300, 50, 530, 50, 530, 385, 300, 385] } },
+      }),
+    ),
+  })
   await page.getByText("Контуры сохранены в этом браузере").waitFor()
   assert.match(await contour.getAttribute("points"), /^30,/)
   await page.getByRole("button", { name: "Приблизить" }).click()
@@ -247,6 +297,7 @@ try {
   await page.locator("dialog").getByLabel("Закрыть").click()
   await page.locator(".publication-actions").getByText("Снять выбор").click()
   await click("Предпросмотр")
+  await page.locator(".portal-tabs").waitFor()
   await click("101 Холл")
   await click("К управлению")
   assert.equal(await page.getByLabel("Поиск фото").inputValue(), "Монтаж")
@@ -279,6 +330,91 @@ try {
   await click("Создать")
   await page.locator(".admin-list").getByText("Иван").waitFor()
   assert.equal(await page.locator(".admin-list button").count(), 1)
+  await page.setViewportSize({ width: 390, height: 844 })
+  api.portal_data.id = "o"
+  api.portal_data.projects = [
+    { id: "o", name: "Объект" },
+    { id: "second", name: "Второй проект" },
+  ]
+  api.portal_data.photos = [
+    { file: "p.png", title: "Снимок", room: "r", floor: "f", taken_on: "2026-12-23" },
+    { file: "next/p.png", title: "Другой снимок", room: "r" },
+  ]
+  api.portal_data.documents = [{ id: "doc", title: "Проект", file: "doc.pdf", category: "Схемы", rooms: ["r"] }]
+  await page.goto(origin + "preview")
+  await page.locator(".visitor-row").first().waitFor()
+  assert.deepEqual(await page.locator(".portal-tabs button").allTextContents(), ["Проекты", "Фото", "Документы"])
+  const firstFloor = page.locator(".visitor-floors button").first()
+  await page.locator(".visitor-grid .map-canvas img").waitFor()
+  assert.equal(await firstFloor.getAttribute("aria-pressed"), "true")
+  await check("manager")
+  await click("← Все этажи")
+  await page.locator(".visitor-grid").waitFor({ state: "detached" })
+  await page.locator(".visitor-floors button").last().click()
+  await page.locator('.visitor-floors button:last-child[aria-pressed="true"]').waitFor()
+  await click("Проекты")
+  await page.locator(".visitor-grid .map-canvas img").waitFor()
+  await click("Фото")
+  await click("23.12.2026")
+  await click("Далее →")
+  await page.getByRole("dialog", { name: "Другой снимок" }).getByText("Скачать").waitFor()
+  await click("Закрыть")
+  await click("Документы")
+  await click("Схемы")
+  await page.getByText("Проект", { exact: true }).waitFor()
+  await page.locator(".visitor select").first().selectOption("second")
+  await page.getByRole("heading", { name: "Второй проект" }).waitFor()
+  assert.equal(await page.locator(".visitor-row").count(), 0)
+  await page.goto(origin + "floors/f/layers")
+  await page.getByLabel("Поиск меток").fill("Холл")
+  await page.getByRole("button", { name: "Помещения · 101 Холл" }).click()
+  await page.getByLabel("Закрыть метку").waitFor()
+  await check("layers")
+  await page.goto(origin + "tasks")
+  await page.locator(".cp-task").first().waitFor()
+  await page.getByLabel("Скрыть выполненные").click()
+  await page.locator(".cp-task").first().waitFor({ state: "detached" })
+  assert.equal(await page.locator(".cp-task").count(), 0)
+  await page.getByLabel("Скрыть выполненные").click()
+  await page.locator(".cp-task").first().waitFor()
+  api.materials = [{ id: "m", name: "Кабель", unit: "м", minimum: 10, supplier: "" }]
+  api.requisitions = [{ id: "rq", material: "m", quantity: 3, state: "ordered", created: now }]
+  await page.goto(origin + "purchases")
+  await page.getByText("Купить 7 м").waitFor()
+  await check("purchases")
+  await click("Создать заявку на 7 м")
+  assert.equal(await page.getByLabel("Количество").inputValue(), "7")
+  await page.goto(origin + "calendar")
+  await page.getByRole("button", { name: /Без дат/ }).click()
+  await page.locator(".schedule-list article button").first().click()
+  await page.getByText("Сохранить план").waitFor()
+  await check("calendar")
+  await click("Диаграмма")
+  await page.locator(".gantt").waitFor()
+  await check("chart")
+  await page.goto(origin + "objects")
+  await click("+ Новый объект")
+  await page.getByLabel("Название объекта").fill("Второй проект")
+  await click("Создать объект")
+  await page.waitForURL("**/directories")
+  await page.getByText("Второй проект", { exact: true }).first().waitFor()
+  assert.equal(await page.locator("a[href*='/floors/']").count(), 0)
+  await page.goto(origin + "tasks")
+  await page.getByText(/Задач: 0/).waitFor()
+  await page.goto(origin + "rooms/r")
+  await page.getByText("101 Холл", { exact: true }).first().waitFor()
+  await page.goto(origin + "tasks")
+  await page.getByText(/Задач: 1/).waitFor()
+  profiles.push({ id: "staff", name: "Монтажник", username: "worker", is_admin: false })
+  await page.evaluate(() => sessionStorage.setItem("employee", "1"))
+  await page.goto(origin + "more")
+  await page.getByText("Монтажник", { exact: true }).first().waitFor({ state: "attached" })
+  await page.getByRole("button", { name: "Тёмная тема" }).click()
+  await check("more-staff")
+  assert.equal(await page.locator('.more-page a[href="/admin"]').count(), 0)
+  assert.equal(await page.locator(".more-page a").count(), 15)
+  console.log("Проверены создание объекта, доступ менеджеров, переключение и график")
+  console.log("Проверены кабинет менеджера, слои, скрытие задач и закупка")
   console.log("Проверены доступ, предпросмотр, сотрудники, фототека и копии")
 } finally {
   await browser.close()

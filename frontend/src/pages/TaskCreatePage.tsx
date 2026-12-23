@@ -1,3 +1,4 @@
+import { BatchTasks } from "../components/BatchTasks"
 import { useNavigate, useSearchParams } from "react-router"
 import { LoadStatus } from "../components/LoadStatus"
 import { PageHeader } from "../components/PageHeader"
@@ -90,6 +91,7 @@ export default function TaskCreatePage() {
           <>
             {after && <p className="panel font-semibold break-words">Следующая задача после: {after.title}</p>}
             {planPoint && <p className="panel font-semibold">Точка на плане: {nameById(directories.floors, floor)}</p>}
+            {!hasPlace && <BatchTasks directories={directories} tasks={data.tasks} />}
             <TaskForm
               initial={
                 hasPlace

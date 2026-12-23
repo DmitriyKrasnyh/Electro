@@ -1,12 +1,11 @@
-import { readIds, saveIds } from "../lib/preferences"
 import { useRestoreScroll } from "../hooks/useRestoreScroll"
-import { Cross, DoorOpen, Map, FolderOpen, Images } from "lucide-react"
+import { Cross, Building2, FileText, ChevronRight, FolderOpen, Images } from "lucide-react"
 import { Theme } from "../components/Workspace"
 import { useEffect, useState } from "react"
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router"
 import { FilePreview, Media } from "../components/PortalMedia"
 import { PlanViewer } from "../components/PlanViewer"
-import { currentUserId, useCurrentUser } from "../lib/auth"
+import { useCurrentUser } from "../lib/auth"
 import { supabase } from "../lib/supabase"
 import { portalRooms, type Asset, type Snapshot } from "../lib/portal"
 import { SYSTEM_LABELS } from "../types"
@@ -14,8 +13,6 @@ import "./portal.css"
 
 export default function Portal({ organization, preview }: { organization: string; preview?: boolean }) {
   const admin = useCurrentUser()?.is_admin
-  const seenKey = "portal-seen:" + currentUserId()
-  const [seen, setSeen] = useState<string[]>(() => readIds(seenKey))
   const [data, setData] = useState<Snapshot>()
   const [params, setParams] = useSearchParams()
   const [asset, setAsset] = useState<Asset>()
@@ -25,19 +22,35 @@ export default function Portal({ organization, preview }: { organization: string
   const orgName = preview ? location.state?.organization : undefined
   const fromAdmin = preview && location.state?.fromAdmin
   const tabs = [
-    "Помещения",
-    ...(data?.permissions?.plans === false ? [] : ["Планы"]),
+    "Проекты",
+    ...(data?.permissions?.photos === false ? [] : ["Фото"]),
     ...(data?.permissions?.documents === false ? [] : ["Документы"]),
-    ...(data?.permissions?.photos === false ? [] : ["Фотографии"]),
   ]
-  const section = tabs.find((t) => t === params.get("tab")) || "Помещения"
+  const requested = params.get("tab")
+  const section = tabs.find((t) => t === (requested === "Фотографии" ? "Фото" : requested)) ?? "Проекты"
   const query = params.get("q") || ""
   const category = params.get("category") || ""
-  const floor = params.get("floor") || ""
+  const project = params.get("project")
+  const initialRoom = params.get("room") || params.get("inspect")
+  // Без параметра открываем первый доступный план. Пустой floor означает «Все этажи».
+  const defaultFloor =
+    section === "Проекты" && data?.permissions?.plans !== false ? data?.floors.find((f) => f.plan)?.id : undefined
+  const floor = params.get("floor") ?? defaultFloor ?? ""
   function change(key: string, value: string) {
     const next = new URLSearchParams(params)
-    next.set(key, value)
-    setParams(next, { replace: key !== "room", state: { ...location.state, fromList: key === "room" } })
+    if (data?.id) next.set("project", data.id)
+    if (value || (key === "floor" && section === "Проекты")) next.set(key, value)
+    else next.delete(key)
+    if (key === "floor") {
+      next.delete("photoRoom")
+      next.delete("inspect")
+      next.delete("q")
+    }
+    if (key === "category") next.delete("q")
+    setParams(next, {
+      replace: !!fromAdmin || key !== "room",
+      state: { ...location.state, fromList: !fromAdmin && key === "room" },
+    })
   }
   useEffect(() => {
     let active = true
@@ -47,8 +60,10 @@ export default function Portal({ organization, preview }: { organization: string
       loading = true
       try {
         const snapshot = orgName
-          ? await supabase.rpc("publications", { action: "preview", payload: { org: orgName } })
-          : await supabase.rpc("portal_data")
+          ? await supabase.rpc("publications", { action: "preview", payload: { org: orgName, project } })
+          : project || initialRoom
+            ? await supabase.rpc("project_portal", { project_id: project, room_id: initialRoom })
+            : await supabase.rpc("portal_data")
         const data: Snapshot = snapshot.data
         if (snapshot.error || !data) throw Error()
         if (orgName) data.organization = "Предпросмотр · " + orgName
@@ -78,107 +93,90 @@ export default function Portal({ organization, preview }: { organization: string
       window.removeEventListener("online", refresh)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [revision, orgName])
-  const roomId = params.get("room")
+  }, [revision, orgName, project, initialRoom])
+  const roomId = params.get("room") || params.get("inspect")
   const navigate = useNavigate()
   const navigation = useNavigationType()
   useRestoreScroll(!!data)
   useEffect(() => {
-    if (navigation === "PUSH") window.scrollTo(0, 0)
+    if (navigation === "PUSH" || roomId) window.scrollTo(0, 0)
   }, [roomId, section, navigation])
   if (preview && admin === undefined) return <p>Проверяем права…</p>
   if (preview && !admin) return <Navigate to="/" replace />
 
   const rooms = data ? portalRooms(data) : []
-  const room = rooms.find((r) => r.id === params.get("room"))
-  const level = data?.floors.find((f) => f.id === floor) ?? data?.floors[0]
+  const room = rooms.find((r) => r.id === roomId)
+  const level = data?.floors.find((f) => f.id === (room?.level ?? floor))
   const onFloor = rooms.filter((r) => r.level === level?.id)
-  const planRoom = onFloor.find((r) => r.id === params.get("inspect"))
   const labels = onFloor
     .filter((r) => r.x || r.y)
     .map((r) => ({
       ...r,
       text: r.name.split(" ")[0],
-      highlighted: r.id === planRoom?.id,
+      highlighted: room?.id === r.id,
     }))
-  const updates = data ? [...data.documents, ...data.photos].filter((a) => !seen.includes(a.file)) : []
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
   const filtered = rooms
     .filter((r) => (!floor || r.level === floor) && matches(r.floor + " " + r.name))
     .sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }))
-  const docs = data?.documents.filter((d) => (!category || category === d.category) && matches(d.title)) ?? []
-  const selectFloor = (
-    <select
-      aria-label="Этаж"
-      value={floor || (section === "Планы" ? level?.id : "")}
-      onChange={(e) => change("floor", e.target.value)}
-    >
-      {section !== "Планы" && <option value="">Все этажи</option>}
-      {data?.floors.map((f) => (
-        <option key={f.id} value={f.id}>
-          {f.name}
-        </option>
-      ))}
-    </select>
-  )
+  const docs =
+    data?.documents.filter((d) => (!category || category === (d.category || "Общие")) && matches(d.title)) ?? []
+  const photoRoom = params.get("photoRoom")
+  const photos =
+    data?.photos.filter(
+      (p) =>
+        (!floor || p.floor === floor || onFloor.some((r) => r.id === p.room)) && (!photoRoom || p.room === photoRoom),
+    ) ?? []
+  const categories = [...new Set(data?.documents.map((d) => d.category || "Общие"))]
   function gallery(items: Asset[], photo: boolean) {
-    return items.length ? (
-      <div className="tiles">
+    if (!items.length) return <p>{photo ? "Нет доступных фотографий." : "Документы не найдены."}</p>
+    return (
+      <div className={photo ? "tiles" : "visitor-list"}>
         {items.map((a) => (
-          <button key={a.file} onClick={() => setAsset(a)}>
-            <div className="h-36">
-              <Media bucket={photo ? "photos" : "documents"} file={a.file} alt={a.title} />
-            </div>
-            <div className="p-3">
+          <button key={a.file} className={photo ? "" : "visitor-row"} onClick={() => setAsset(a)}>
+            {photo ? (
+              <div className="h-44">
+                <Media bucket="photos" file={a.file} alt={a.title} />
+              </div>
+            ) : (
+              <FileText />
+            )}
+            <div className={photo ? "p-3" : ""}>
               <strong>{a.title}</strong>
-              <small>
-                {photo
-                  ? (rooms.find((r) => r.id === (a as Snapshot["photos"][number]).room)?.name ?? "Объект")
-                  : data?.documents.find((d) => d.file === a.file)?.category}
-              </small>
+              {photo && a.taken_on && <small>{a.taken_on.split("-").reverse().join(".")}</small>}
+              {photo && <small>{rooms.find((r) => r.id === ("room" in a ? a.room : null))?.name ?? "Объект"}</small>}
             </div>
+            {!photo && <ChevronRight />}
           </button>
         ))}
       </div>
-    ) : (
-      <p>{photo ? "Опубликованных фотографий нет." : "Документы не найдены."}</p>
     )
   }
-  function list(items: typeof rooms) {
-    return items.length ? (
-      <div className="space-y-2">
-        {items.map((r) => (
-          <button className="room" key={r.id} onClick={() => change(section === "Планы" ? "inspect" : "room", r.id)}>
-            <div>
-              <strong>{r.name}</strong>
-              <small>
-                {r.floor} {data?.permissions?.photos !== false && " · Фото " + r.photos.length}{" "}
-                {data?.permissions?.documents !== false && " · PDF " + r.documents.length}
-              </small>
-            </div>
-          </button>
-        ))}
-      </div>
-    ) : (
-      <p>Помещения не найдены.</p>
-    )
+  const galleryPhotos = room ? room.photos : photos
+  const index = galleryPhotos.findIndex((p) => p.file === asset?.file)
+  const back = () => {
+    if (location.state?.fromList) return navigate(-1)
+    const next = new URLSearchParams(params)
+    next.delete("room")
+    next.delete("inspect")
+    setParams(next, { replace: true, state: location.state })
   }
   return (
-    <main className="portal cp-portal">
+    <main className="portal cp-portal visitor">
       <div className="cp-brand">
         <Cross size={24} strokeWidth={3} />
         ClinicPass
       </div>
       <header>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-sm text-teal-200">{data?.organization || organization} · Только просмотр</div>
-            <h1>{data?.name ?? "Электромонтаж"}</h1>
+            <small>{data?.organization || organization}</small>
+            <h1>{data?.name ?? "ClinicPass"}</h1>
           </div>
           <Theme />
           {preview ? (
             fromAdmin ? (
-              <button onClick={() => navigate(location.state?.fromList ? -2 : -1)}>К управлению</button>
+              <button onClick={() => navigate(-1)}>К управлению</button>
             ) : (
               <Link to="/">К бригаде</Link>
             )
@@ -187,65 +185,13 @@ export default function Portal({ organization, preview }: { organization: string
           )}
         </div>
       </header>
-      {data && !preview && !room && updates.length > 0 && (
-        <details className="panel">
-          <summary className="cursor-pointer">Новые материалы · {updates.length}</summary>
-          {updates.map((a) => (
-            <button key={a.file} className="block p-2 text-left" onClick={() => setAsset(a)}>
-              {"room" in a ? "Фото" : "PDF"} · {a.title}
-            </button>
-          ))}
-          <button
-            className="btn"
-            onClick={() => {
-              const files = [...data.documents, ...data.photos].map((a) => a.file)
-              setSeen(files)
-              saveIds(seenKey, files)
-            }}
-          >
-            Отметить прочитанными
-          </button>
-        </details>
-      )}
       {failed ? (
-        <p role="alert">Нет доступа к данным. Проверьте сеть.</p>
+        <>
+          <p role="alert">Нет доступа к данным. Проверьте сеть.</p>
+          <button onClick={() => setRevision((n) => n + 1)}>Повторить</button>
+        </>
       ) : !data ? (
         <p>Загружаем…</p>
-      ) : room ? (
-        <>
-          <button
-            onClick={() => {
-              if (location.state?.fromList) return navigate(-1)
-              params.delete("room")
-              setParams(params, { replace: true })
-            }}
-          >
-            ← {section}
-          </button>
-          <section>
-            <small>{room.floor}</small>
-            <h1>{room.name}</h1>
-            {room.works.length > 0 && <h2 className="mt-4">Работы</h2>}
-            {room.works.map((w) => (
-              <div className="mt-3 border-t border-slate-200 pt-3" key={w.id}>
-                <strong>{w.title}</strong>
-                <small>{SYSTEM_LABELS[w.system]}</small>
-              </div>
-            ))}
-          </section>
-          {data.permissions?.photos !== false && (
-            <>
-              <h2>Фотографии</h2>
-              {gallery(room.photos, true)}
-            </>
-          )}
-          {data.permissions?.documents !== false && (
-            <>
-              <h2>Документы помещения</h2>
-              {gallery(room.documents, false)}
-            </>
-          )}
-        </>
       ) : (
         <>
           <nav className="portal-tabs">
@@ -253,37 +199,111 @@ export default function Portal({ organization, preview }: { organization: string
               <button
                 key={tab}
                 aria-pressed={section === tab}
-                onClick={() => setParams({ tab }, fromAdmin ? { replace: true, state: location.state } : {})}
+                onClick={() => {
+                  setParams(
+                    { tab, ...(data.id ? { project: data.id } : {}) },
+                    { replace: true, state: { ...location.state, fromList: false } },
+                  )
+                  window.scrollTo(0, 0)
+                }}
               >
-                <span className="phone-only">
-                  {tab === "Помещения" ? (
-                    <DoorOpen />
-                  ) : tab === "Планы" ? (
-                    <Map />
-                  ) : tab === "Документы" ? (
-                    <FolderOpen />
-                  ) : (
-                    <Images />
-                  )}
-                </span>
-                {tab === "Планы" ? (
-                  <>
-                    <span className="desktop-only">Планы и схемы</span>
-                    <span className="phone-only">Планы</span>
-                  </>
-                ) : (
-                  tab
-                )}
+                {tab === "Проекты" ? <Building2 /> : tab === "Фото" ? <Images /> : <FolderOpen />}
+                {tab}
               </button>
             ))}
           </nav>
-          {section === "Планы" ? (
+          {data.projects && data.projects.length > 1 && (
+            <label className="block">
+              Объект
+              <select
+                className="field"
+                value={data.id}
+                onChange={(e) => {
+                  setAsset(undefined)
+                  setData(undefined)
+                  setParams(
+                    { project: e.target.value, tab: section },
+                    { replace: true, state: { ...location.state, fromList: false } },
+                  )
+                }}
+              >
+                {data.projects.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {data.projects?.length === 0 ? (
+            <section>Пока нет доступных объектов. Обратитесь к администратору.</section>
+          ) : room ? (
             <>
-              <div className="portal-map">
-                <div>
-                  {selectFloor}
-                  {level?.plan ? (
-                    <div className="map-canvas relative h-[60dvh] overflow-hidden rounded-xl border border-slate-300">
+              <button onClick={back}>← Назад</button>
+              <section>
+                <small>{room.floor}</small>
+                <h2>{room.name}</h2>
+                {level?.plan && data.permissions?.plans !== false && (room.x || room.y) ? (
+                  <div className="map-canvas relative mt-3 h-56 overflow-hidden rounded-lg">
+                    <Media key={level.plan} bucket="plans" file={level.plan} alt={level.name}>
+                      {(url) => (
+                        <PlanViewer
+                          imageUrl={url}
+                          floorId={level.id}
+                          labels={labels}
+                          markers={[]}
+                          selectedId={null}
+                          draft={null}
+                          focus={room}
+                          onTapPlan={() => {}}
+                        />
+                      )}
+                    </Media>
+                  </div>
+                ) : null}
+                {!!room.works.length && <h3>Работы</h3>}
+                {room.works.map((w) => (
+                  <div className="border-t py-3" key={w.id}>
+                    <strong>{w.title}</strong>
+                    <small>{SYSTEM_LABELS[w.system]}</small>
+                  </div>
+                ))}
+                {!room.works.length && !room.photos.length && !room.documents.length && (
+                  <p>Материалов по помещению пока нет.</p>
+                )}
+              </section>
+              {tabs.includes("Фото") && room.photos.length > 0 && (
+                <>
+                  <h2>Фото</h2>
+                  {gallery(room.photos, true)}
+                </>
+              )}
+              {tabs.includes("Документы") && room.documents.length > 0 && (
+                <>
+                  <h2>Документы</h2>
+                  {gallery(room.documents, false)}
+                </>
+              )}
+            </>
+          ) : section === "Проекты" ? (
+            <>
+              <div className="visitor-floors">
+                {data.floors.map((f) => (
+                  <button
+                    key={f.id}
+                    aria-pressed={floor === f.id}
+                    onClick={() => change("floor", floor === f.id ? "" : f.id)}
+                  >
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+              {floor && <button onClick={() => change("floor", "")}>← Все этажи</button>}
+              <div className={level?.plan && data.permissions?.plans !== false ? "visitor-grid" : ""}>
+                {level?.plan && data.permissions?.plans !== false && (
+                  <div>
+                    <p>Нажмите на номер помещения</p>
+                    <div className="map-canvas relative h-[48dvh] overflow-hidden rounded-xl border border-slate-300">
                       <Media key={level.plan} bucket="plans" file={level.plan} alt={level.name}>
                         {(url) => (
                           <PlanViewer
@@ -293,94 +313,122 @@ export default function Portal({ organization, preview }: { organization: string
                             markers={[]}
                             selectedId={null}
                             draft={null}
-                            focus={planRoom && (planRoom.x || planRoom.y) ? planRoom : null}
-                            onTapLabel={(id) => change("inspect", id)}
+                            focus={null}
+                            onTapLabel={(id) => change("room", id)}
                             onTapPlan={() => {}}
                           />
                         )}
                       </Media>
                     </div>
-                  ) : (
-                    <p>План ещё не загружен.</p>
-                  )}
-                </div>
-                <aside className="cp-card">
-                  {planRoom ? (
-                    <div className="passport">
-                      <div className="cp-heading">
-                        <h2>{planRoom.name}</h2>
-                        <button aria-label="Закрыть паспорт" onClick={() => change("inspect", "")}>
-                          ✕
-                        </button>
-                      </div>
-                      <small>{planRoom.floor}</small>
-                      <h3>Работы · {planRoom.works.length}</h3>
-                      {planRoom.works.map((w) => (
-                        <div key={w.id} className="cp-row">
-                          <span>
-                            {w.title}
-                            <small>{SYSTEM_LABELS[w.system]}</small>
-                          </span>
+                  </div>
+                )}
+                <div>
+                  <input
+                    className="w-full"
+                    type="search"
+                    aria-label="Поиск помещения"
+                    placeholder="Номер или название помещения"
+                    value={query}
+                    onChange={(e) => change("q", e.target.value)}
+                  />
+                  <div className="visitor-list">
+                    {filtered.map((r) => (
+                      <button className="visitor-row" key={r.id} onClick={() => change("room", r.id)}>
+                        <div>
+                          <strong>{r.name}</strong>
+                          <small>
+                            {[
+                              r.floor,
+                              r.photos.length && tabs.includes("Фото") ? "Фото · " + r.photos.length : "",
+                              r.documents.length && tabs.includes("Документы")
+                                ? "Документы · " + r.documents.length
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join("　")}
+                          </small>
                         </div>
-                      ))}
-                      {data.permissions?.documents !== false && (
-                        <>
-                          <h3>Документы · {planRoom.documents.length}</h3>
-                          {planRoom.documents.map((d) => (
-                            <button className="cp-row" key={d.id} onClick={() => setAsset(d)}>
-                              {d.title}
-                            </button>
-                          ))}
-                        </>
-                      )}
-                      {data.permissions?.photos !== false && planRoom.photos.length > 0 && (
-                        <>
-                          <h3>Фото · {planRoom.photos.length}</h3>
-                          {gallery(planRoom.photos, true)}
-                        </>
-                      )}
-                      <button className="btn w-full" onClick={() => change("room", planRoom.id)}>
-                        Открыть помещение
+                        <ChevronRight />
                       </button>
-                    </div>
-                  ) : (
-                    <>
-                      <h2>Помещения · {onFloor.length}</h2>
-                      {list(onFloor)}
-                    </>
-                  )}
-                </aside>
+                    ))}
+                    {!filtered.length && <p>Помещения не найдены.</p>}
+                  </div>
+                </div>
               </div>
             </>
-          ) : section === "Фотографии" ? (
-            gallery(data.photos, true)
+          ) : section === "Фото" ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <select aria-label="Этаж" value={floor} onChange={(e) => change("floor", e.target.value)}>
+                  <option value="">Все этажи</option>
+                  {data.floors
+                    .filter(
+                      (f) =>
+                        data.photos.some((p) => p.floor === f.id) ||
+                        rooms.some((r) => r.level === f.id && r.photos.length),
+                    )
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                </select>
+                <select
+                  aria-label="Помещение"
+                  value={photoRoom ?? ""}
+                  onChange={(e) => change("photoRoom", e.target.value)}
+                >
+                  <option value="">Все помещения</option>
+                  {filtered
+                    .filter((r) => r.photos.length)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {gallery(photos, true)}
+            </>
           ) : (
             <>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <input
-                  type="search"
-                  placeholder={section === "Помещения" ? "Этаж или помещение" : "Название документа"}
-                  value={query}
-                  onChange={(e) => change("q", e.target.value)}
-                />
-                {section === "Помещения" ? (
-                  selectFloor
-                ) : (
-                  <select aria-label="Категория" value={category} onChange={(e) => change("category", e.target.value)}>
-                    <option value="">Все категории</option>
-                    {[...new Set(data.documents.map((d) => d.category))].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              {section === "Помещения" ? list(filtered) : gallery(docs, false)}
+              {category && <button onClick={() => change("category", "")}>← Все папки</button>}
+              <input
+                type="search"
+                className="w-full"
+                placeholder="Название документа"
+                value={query}
+                onChange={(e) => change("q", e.target.value)}
+              />
+              {category && <h2>{category}</h2>}
+              {category || query || !categories.length ? (
+                gallery(docs, false)
+              ) : (
+                <div className="visitor-list">
+                  {categories.map((c) => (
+                    <button className="visitor-row" key={c} onClick={() => change("category", c)}>
+                      <FolderOpen />
+                      <strong>{c}</strong>
+                      <ChevronRight />
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
+          )}
+          {asset && (
+            <FilePreview
+              key={asset.file}
+              asset={asset}
+              close={() => setAsset(undefined)}
+              previous={index > 0 ? () => setAsset(galleryPhotos[index - 1]) : undefined}
+              next={
+                index >= 0 && index + 1 < galleryPhotos.length ? () => setAsset(galleryPhotos[index + 1]) : undefined
+              }
+            />
           )}
         </>
       )}
-      <button onClick={() => setRevision((n) => n + 1)}>Обновить</button>
-      {asset && <FilePreview asset={asset} close={() => setAsset(undefined)} />}
     </main>
   )
 }

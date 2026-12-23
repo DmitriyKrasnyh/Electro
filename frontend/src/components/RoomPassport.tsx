@@ -9,7 +9,7 @@ import { PhotoViewer } from "./PhotoViewer"
 import { SYSTEM_LABELS, type Room } from "../types"
 import { LoadStatus } from "./LoadStatus"
 
-export function RoomPassport({ room, close }: { room: Room; close: () => void }) {
+export function RoomPassport({ room, close, hideDone }: { room: Room; close: () => void; hideDone: boolean }) {
   const [tab, setTab] = useState("Паспорт")
   const [selected, select] = useState("")
   const [qr, setQR] = useState("")
@@ -39,7 +39,8 @@ export function RoomPassport({ room, close }: { room: Room; close: () => void })
     }
   }, [room.id])
   if (!data) return <LoadStatus error={error} onRetry={reload} />
-  const { tasks, docs, photos } = data
+  const { docs, photos } = data
+  const tasks = data.tasks.filter((t) => !hideDone || t.status !== "done")
   const index = photos.findIndex((p) => p.id === selected)
   return (
     <div className="passport">
